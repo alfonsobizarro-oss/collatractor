@@ -1,0 +1,416 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getFirestore, collection, addDoc, onSnapshot } from 'firebase/firestore';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { 
+  User, CreditCard, Plus, Trash2, CheckCircle2, Lock, Camera, 
+  ShieldCheck, PenTool, X, Beer, Package, Baby, LogIn
+} from 'lucide-react';
+
+// --- CONFIGURACIÓN DE FIREBASE ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'colla-tractor-2026';
+
+// --- CONSTANTES ---
+const ADMIN_PASSWORD = "tractor2026";
+const HIJO_CUOTA = 5;
+
+const PACKS = [
+  { id: 'pack1', name: 'Pack 1', price: 10, items: 'Quota de soci (Sense alcohol)', icon: <User size={18}/> },
+  { id: 'pack2', name: 'Pack 2', price: 20, items: 'Socio + Samarreta tècnica + Got + Portagots', icon: <Package size={18}/> },
+  { id: 'pack3', name: 'Pack 3', price: 50, items: 'Socio + Alcohol (Només +18)', icon: <Beer size={18}/>, soloAdultos: true },
+  { id: 'pack4', name: 'Pack 4', price: 60, items: 'Socio + Alcohol + Samarreta + Got + Portagots', icon: <CheckCircle2 size={18}/>, soloAdultos: true }
+];
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [view, setView] = useState('form'); 
+  const [loading, setLoading] = useState(false);
+  const [associates, setAssociates] = useState([]);
+  const [showModal, setShowModal] = useState(null);
+  const [adminAuth, setAdminAuth] = useState(false);
+  const [adminPassInput, setAdminPassInput] = useState("");
+  const canvasRef = useRef(null);
+  const [isDrawing, setIsDrawing] = useState(false);
+  
+  const [formData, setFormData] = useState({
+    nombre: '', apellidos: '', dni: '', direccion: '', email: '', telefono: '',
+    cuota: 'pack1', hijos: [], 
+    fotoDniDelante: null, fotoDniDetras: null,
+    aceptaLOPD: false, aceptaExencion: false, firma: null
+  });
+
+  const totalAmount = useMemo(() => {
+    const packPrice = PACKS.find(p => p.id === formData.cuota)?.price || 0;
+    const hijosPrice = formData.hijos.length * HIJO_CUOTA;
+    return packPrice + hijosPrice;
+  }, [formData.cuota, formData.hijos]);
+
+  useEffect(() => {
+    const initAuth = async () => {
+      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+        await signInWithCustomToken(auth, __initial_auth_token);
+      } else {
+        await signInAnonymously(auth);
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, setUser);
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!user || !adminAuth) return;
+    const q = collection(db, 'artifacts', appId, 'public', 'data', 'associates');
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setAssociates(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+    return () => unsubscribe();
+  }, [user, adminAuth]);
+
+  // Manejo de firma
+  const getCoords = (e) => {
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+    const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+    return {
+      x: (clientX - rect.left) * (canvas.width / rect.width),
+      y: (clientY - rect.top) * (canvas.height / rect.height)
+    };
+  };
+
+  const startDrawing = (e) => {
+    const { x, y } = getCoords(e);
+    const ctx = canvasRef.current.getContext('2d');
+    ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.strokeStyle = 'black';
+    ctx.beginPath(); ctx.moveTo(x, y);
+    setIsDrawing(true);
+  };
+
+  const draw = (e) => {
+    if (!isDrawing) return;
+    const { x, y } = getCoords(e);
+    const ctx = canvasRef.current.getContext('2d');
+    ctx.lineTo(x, y); ctx.stroke();
+  };
+
+  const stopDrawing = () => { if (isDrawing) { setIsDrawing(false); setFormData(p => ({ ...p, firma: canvasRef.current.toDataURL() })); } };
+
+  const handleFile = (e, key) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = () => setFormData(p => ({ ...p, [key]: reader.result }));
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!formData.aceptaLOPD || !formData.aceptaExencion || !formData.firma) {
+      alert("Cal acceptar els documents i signar.");
+      return;
+    }
+    setLoading(true);
+    try {
+      await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'associates'), {
+        ...formData,
+        total: totalAmount,
+        fecha: new Date().toISOString(),
+        uid: user.uid
+      });
+      setView('success');
+    } catch (err) { console.error(err); }
+    finally { setLoading(false); }
+  };
+
+  const tryAdminLogin = (e) => {
+    e.preventDefault();
+    if (adminPassInput === ADMIN_PASSWORD) {
+      setAdminAuth(true);
+      setView('admin');
+    } else {
+      alert("Contrasenya incorrecta.");
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans pb-12">
+      {/* MODALES LEGALES */}
+      {showModal && (
+        <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-[2rem] w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95">
+            <div className="p-6 border-b bg-orange-600 text-white flex justify-between items-center">
+              <h3 className="font-black text-xs uppercase tracking-widest">{showModal === 'dades' ? 'Protecció de Dades' : 'Exempció Responsabilitat'}</h3>
+              <button onClick={() => setShowModal(null)} className="hover:rotate-90 transition-transform"><X size={24}/></button>
+            </div>
+            <div className="p-8 md:p-10 overflow-y-auto text-xs text-slate-700 leading-relaxed space-y-4 text-justify">
+              {showModal === 'dades' ? (
+                <>
+                  <p className="font-black text-slate-900 uppercase">AUTORITZACIÓ PER A L'ÚS DE DADES PERSONALS</p>
+                  <p><strong>Responsable:</strong> LA COLLA DEL TRACTOR (NIF G-70804869). Passeig de l'Església, núm 1, 08185 Lliçà de Vall.</p>
+                  <p>De conformitat amb el RGPD, les dades seran tractades per gestionar la informació dels membres de l'entitat. Se sol·licita autorització per captar i compartir activitats en plataformes digitals.</p>
+                  <p>Podeu exercir els drets d'accés, rectificació i supressió dirigint-vos a la junta.</p>
+                </>
+              ) : (
+                <>
+                  <p className="font-black text-slate-900 uppercase">DOCUMENT D’EXEMPCIÓ DE RESPONSABILITAT</p>
+                  <p>La Colla del Tractor manifesta que no es fa responsable de les accions individuals dels seus membres (consum excessiu d'alcohol, vandalisme, danys a mobiliari, comportaments irrespectuosos o delictes).</p>
+                  <p>En cas de representar un menor, els pares o tutors són els únics responsables de les seves actuacions.</p>
+                </>
+              )}
+            </div>
+            <button onClick={() => setShowModal(null)} className="m-6 bg-slate-900 text-white py-4 rounded-2xl font-black uppercase text-xs">TANCAR</button>
+          </div>
+        </div>
+      )}
+
+      {/* HEADER */}
+      <header className="bg-white border-b border-slate-200 p-5 sticky top-0 z-50 shadow-sm">
+        <div className="max-w-4xl mx-auto flex justify-between items-center">
+          <div className="cursor-pointer" onClick={() => setView('form')}>
+            <h1 className="font-black uppercase italic text-2xl leading-none tracking-tighter text-orange-600">COLLA DEL TRACTOR</h1>
+            <p className="text-slate-400 text-[9px] font-bold uppercase tracking-[0.3em]">Lliçà de Vall • Festa Major</p>
+          </div>
+          <button 
+            onClick={() => adminAuth ? setView('admin') : setView('admin-login')} 
+            className={`p-2.5 rounded-xl transition-all ${view === 'admin' ? 'bg-orange-600 text-white shadow-lg' : 'bg-slate-100 text-slate-400'}`}
+          >
+            <Lock size={18}/>
+          </button>
+        </div>
+      </header>
+
+      <main className="max-w-3xl mx-auto p-4 pt-8">
+        {view === 'form' && (
+          <div className="bg-white rounded-[2.5rem] shadow-xl border border-slate-100 overflow-hidden animate-in slide-in-from-bottom-4 duration-500">
+            <div className="bg-slate-900 p-12 md:p-16 text-center border-b-[8px] border-orange-600">
+              <h2 className="text-white font-black uppercase italic text-5xl md:text-6xl tracking-tighter mb-2">SOCI 2026</h2>
+              <p className="text-orange-500 text-[10px] md:text-[12px] uppercase tracking-[0.5em] font-black italic">LCT • OLD SCHOOL • SINCE 2009</p>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-8 md:p-16 space-y-12">
+              {/* DADES PERSONALS */}
+              <section className="space-y-6">
+                <div className="flex items-center gap-3 text-slate-400 border-b border-slate-100 pb-3">
+                  <User size={20} />
+                  <h3 className="font-black uppercase tracking-widest text-[10px]">Identificació</h3>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                  {[
+                    {id:'nombre', label:'Nom'}, {id:'apellidos', label:'Cognoms'},
+                    {id:'dni', label:'DNI / NIE'}, {id:'telefono', label:'Telèfon'},
+                    {id:'email', label:'Correu Electrònic', full:true}, {id:'direccion', label:'Adreça', full:true}
+                  ].map(f => (
+                    <div key={f.id} className={f.full ? 'md:col-span-2' : ''}>
+                      <label className="text-[9px] font-black text-slate-400 uppercase ml-1 mb-1 block tracking-widest">{f.label}</label>
+                      <input required value={formData[f.id]} onChange={e => setFormData(p => ({...p, [f.id]: e.target.value}))} className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm focus:border-orange-500 outline-none transition-all shadow-sm" />
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* DNI FOTOS */}
+              <section className="space-y-6">
+                <div className="flex items-center gap-3 text-slate-400 border-b border-slate-100 pb-3">
+                  <Camera size={20} />
+                  <h3 className="font-black uppercase tracking-widest text-[10px]">Documentació DNI</h3>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {['fotoDniDelante', 'fotoDniDetras'].map(key => (
+                    <label key={key} className="relative group flex flex-col items-center justify-center h-40 bg-slate-50 border-2 border-dashed border-slate-200 rounded-2xl cursor-pointer hover:bg-orange-50 hover:border-orange-200 transition-all overflow-hidden shadow-sm">
+                      <input type="file" accept="image/*" className="hidden" onChange={e => handleFile(e, key)} />
+                      {formData[key] ? (
+                        <img src={formData[key]} className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="text-center">
+                          <Plus size={24} className="text-slate-300 mx-auto mb-1" />
+                          <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest block">{key === 'fotoDniDelante' ? 'FRONTAL' : 'REVERS'}</span>
+                        </div>
+                      )}
+                    </label>
+                  ))}
+                </div>
+              </section>
+
+              {/* FILLS */}
+              <section className="bg-orange-600 p-8 rounded-[2rem] text-white shadow-lg">
+                <div className="flex items-center justify-between border-b border-orange-500 pb-4 mb-6">
+                  <div className="flex items-center gap-3">
+                    <Baby size={22} />
+                    <h3 className="font-black uppercase tracking-widest text-[10px]">Fills Menors (+{HIJO_CUOTA}€)</h3>
+                  </div>
+                  <button type="button" onClick={() => setFormData(p => ({ ...p, hijos: [...p.hijos, { nombre: '', edad: '' }] }))} className="bg-white text-orange-600 px-4 py-2 rounded-full text-[9px] font-black uppercase shadow-md transition active:scale-95">AFEGIR FILL</button>
+                </div>
+                {formData.hijos.length === 0 ? (
+                  <p className="text-center text-[9px] font-bold text-orange-200 uppercase py-4 italic tracking-widest">Cap fill registrat</p>
+                ) : (
+                  <div className="space-y-3">
+                    {formData.hijos.map((h, i) => (
+                      <div key={i} className="flex gap-3 items-center bg-orange-700/30 p-4 rounded-xl border border-orange-500/50 animate-in zoom-in-95">
+                        <input placeholder="Nom complet" className="flex-1 p-2.5 bg-orange-800/50 border border-orange-400/30 rounded-lg text-xs font-bold placeholder:text-orange-300" value={h.nombre} onChange={e => {
+                          const nh = [...formData.hijos]; nh[i].nombre = e.target.value; setFormData(p => ({...p, hijos: nh}));
+                        }} />
+                        <input placeholder="Edat" type="number" className="w-16 p-2.5 bg-orange-800/50 border border-orange-400/30 rounded-lg text-xs font-bold placeholder:text-orange-300" value={h.edad} onChange={e => {
+                          const nh = [...formData.hijos]; nh[i].edad = e.target.value; setFormData(p => ({...p, hijos: nh}));
+                        }} />
+                        <button type="button" onClick={() => setFormData(p => ({ ...p, hijos: p.hijos.filter((_, idx) => idx !== i) }))} className="p-2 hover:text-red-300 transition"><Trash2 size={18}/></button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* PACKS */}
+              <section className="space-y-6">
+                <div className="flex items-center gap-3 text-slate-400 border-b border-slate-100 pb-3">
+                  <CreditCard size={20} />
+                  <h3 className="font-black uppercase tracking-widest text-[10px]">Selecciona el Pack</h3>
+                </div>
+                <div className="grid grid-cols-1 gap-4">
+                  {PACKS.map(p => (
+                    <label key={p.id} className={`flex items-center p-6 border-2 rounded-2xl cursor-pointer transition-all ${formData.cuota === p.id ? 'border-orange-500 bg-orange-50/30 shadow-md' : 'bg-white border-slate-100 hover:border-slate-200'}`}>
+                      <input type="radio" className="hidden" checked={formData.cuota === p.id} onChange={() => setFormData(prev => ({...prev, cuota: p.id}))} />
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center mr-4 shadow-sm ${formData.cuota === p.id ? 'bg-orange-600 text-white' : 'bg-slate-50 text-slate-400'}`}>{p.icon}</div>
+                      <div className="flex-1">
+                        <div className="flex justify-between font-black uppercase italic text-xl tracking-tighter">
+                          <span>{p.name}</span>
+                          <span className="text-orange-600">{p.price}€</span>
+                        </div>
+                        <p className="text-[9px] font-bold text-slate-500 uppercase leading-tight mt-0.5">{p.items}</p>
+                        {p.soloAdultos && <span className="inline-block mt-2 text-[8px] bg-red-600 text-white px-2 py-0.5 rounded-md font-black italic tracking-widest uppercase">Només +18</span>}
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </section>
+
+              {/* RESUMEN TOTAL */}
+              <div className="bg-slate-900 rounded-[2rem] p-10 text-white text-center shadow-2xl relative overflow-hidden group">
+                <div className="absolute top-0 right-0 w-32 h-32 bg-orange-600 rounded-bl-full opacity-10 group-hover:opacity-20 transition-opacity"></div>
+                <p className="text-[10px] font-black uppercase tracking-[0.4em] text-slate-500 mb-2">Import Total</p>
+                <div className="text-7xl font-black italic tracking-tighter leading-none">{totalAmount}€</div>
+              </div>
+
+              {/* LEGAL Y FIRMA */}
+              <section className="space-y-8">
+                <div className="flex items-center gap-3 text-slate-400 border-b border-slate-100 pb-3">
+                  <ShieldCheck size={20} />
+                  <h3 className="font-black uppercase tracking-widest text-[10px]">Signatura i Avisos</h3>
+                </div>
+                <div className="space-y-4">
+                  <label className="flex items-start gap-4 cursor-pointer">
+                    <input type="checkbox" required checked={formData.aceptaLOPD} onChange={e => setFormData(p => ({...p, aceptaLOPD: e.target.checked}))} className="mt-1 w-5 h-5 accent-orange-600" />
+                    <span className="text-[10px] font-bold uppercase leading-tight text-slate-600">Autoritzo el tractament de dades personals. <button type="button" onClick={() => setShowModal('dades')} className="text-orange-600 underline">Llegir RGPD</button></span>
+                  </label>
+                  <label className="flex items-start gap-4 cursor-pointer">
+                    <input type="checkbox" required checked={formData.aceptaExencion} onChange={e => setFormData(p => ({...p, aceptaExencion: e.target.checked}))} className="mt-1 w-5 h-5 accent-orange-600" />
+                    <span className="text-[10px] font-bold uppercase leading-tight text-slate-600">Accepto l'exempció de responsabilitat civil. <button type="button" onClick={() => setShowModal('responsabilitat')} className="text-orange-600 underline">Veure detall</button></span>
+                  </label>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex justify-between items-end">
+                    <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Signatura Digital</p>
+                    <button type="button" className="text-[9px] font-black text-red-500 uppercase hover:underline" onClick={() => { const ctx = canvasRef.current.getContext('2d'); ctx.clearRect(0,0,800,400); setFormData(p=>({...p, firma: null})); }}>Esborrar</button>
+                  </div>
+                  <div className="h-48 bg-slate-50 rounded-2xl border-2 border-slate-200 overflow-hidden touch-none relative shadow-inner">
+                    <canvas ref={canvasRef} width={800} height={400} className="w-full h-full cursor-crosshair" onMouseDown={startDrawing} onMouseMove={draw} onMouseUp={stopDrawing} onMouseLeave={stopDrawing} onTouchStart={startDrawing} onTouchMove={draw} onTouchEnd={stopDrawing} />
+                    {!formData.firma && <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-5"><PenTool size={48} /></div>}
+                  </div>
+                </div>
+              </section>
+
+              <button type="submit" disabled={loading} className="w-full bg-orange-600 text-white py-8 rounded-[2rem] font-black text-2xl uppercase italic tracking-tighter shadow-xl hover:bg-slate-900 transition-all active:scale-[0.98] disabled:opacity-50">
+                {loading ? 'ENVIANT...' : 'CONFIRMAR INSCRIPCIÓ'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {view === 'admin-login' && (
+          <div className="max-w-md mx-auto bg-white rounded-[2rem] shadow-xl border border-slate-100 p-12 text-center animate-in zoom-in-95">
+             <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-6 text-slate-400"><Lock size={24}/></div>
+             <h2 className="text-2xl font-black uppercase italic mb-2 tracking-tighter">Zona Privada</h2>
+             <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest mb-8">Accés només per a la Junta</p>
+             <form onSubmit={tryAdminLogin} className="space-y-4">
+                <input type="password" value={adminPassInput} onChange={e => setAdminPassInput(e.target.value)} placeholder="Contrasenya" className="w-full p-4 bg-slate-50 border border-slate-200 rounded-xl text-center font-black text-xl tracking-[0.4em] outline-none focus:border-orange-500 transition-all" />
+                <button type="submit" className="w-full bg-slate-900 text-white py-4 rounded-xl font-black uppercase text-sm tracking-widest shadow-lg active:scale-95 transition-transform">ENTRAR</button>
+             </form>
+             <button onClick={() => setView('form')} className="mt-8 text-[9px] font-black text-slate-300 uppercase hover:text-slate-600 transition underline underline-offset-4 tracking-widest">TORNAR AL FORMULARI</button>
+          </div>
+        )}
+
+        {view === 'admin' && (
+          <div className="bg-white rounded-[2rem] shadow-xl border border-slate-100 overflow-hidden animate-in fade-in">
+            <div className="bg-slate-900 p-8 text-white flex justify-between items-center">
+              <div>
+                <h2 className="font-black uppercase italic text-orange-500 text-xl tracking-tighter">Base de Dades</h2>
+                <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest mt-1">Socis Registrats: {associates.length}</p>
+              </div>
+              <button onClick={() => { setAdminAuth(false); setView('form'); }} className="p-2.5 bg-slate-800 rounded-xl text-slate-400 hover:text-white transition"><X size={20}/></button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[10px]">
+                <thead className="bg-slate-50 font-black uppercase text-slate-400 border-b tracking-widest">
+                  <tr>
+                    <th className="p-6">Soci / Contacte</th>
+                    <th className="p-6">Fills</th>
+                    <th className="p-6">Import / Pack</th>
+                    <th className="p-6 text-center">Signatura</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {associates.length === 0 ? (
+                    <tr><td colSpan="4" className="p-20 text-center text-slate-300 font-black uppercase tracking-widest italic">No hi ha dades</td></tr>
+                  ) : (
+                    associates.map(a => (
+                      <tr key={a.id} className="hover:bg-slate-50 transition-colors">
+                        <td className="p-6">
+                          <div className="text-slate-900 uppercase font-black text-[11px]">{a.nombre} {a.apellidos}</div>
+                          <div className="text-slate-400 font-bold mt-0.5 tracking-tight">{a.dni} • {a.telefono}</div>
+                        </td>
+                        <td className="p-6">
+                          {a.hijos?.length > 0 ? (
+                            <span className="bg-orange-100 text-orange-700 px-3 py-1 rounded-full font-black text-[8px] uppercase">{a.hijos.length} Fills</span>
+                          ) : <span className="text-slate-300 uppercase italic font-bold">Cap</span>}
+                        </td>
+                        <td className="p-6">
+                          <div className="text-slate-900 font-black text-sm">{a.total}€</div>
+                          <div className="text-slate-400 uppercase font-bold text-[8px] tracking-tight">{PACKS.find(p=>p.id===a.cuota)?.name}</div>
+                        </td>
+                        <td className="p-6 flex justify-center">
+                          {a.firma && <img src={a.firma} className="h-10 border border-slate-100 rounded-lg bg-white shadow-sm" />}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {view === 'success' && (
+          <div className="bg-white rounded-[3rem] shadow-xl p-20 text-center animate-in zoom-in-95 border-8 border-orange-50">
+            <div className="w-24 h-24 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-8"><CheckCircle2 size={48}/></div>
+            <h2 className="text-5xl font-black text-slate-900 mb-2 uppercase italic tracking-tighter">INSCRIT!</h2>
+            <p className="text-slate-500 font-bold mb-12 text-lg italic max-w-xs mx-auto">La teva inscripció a la Colla s'ha realitzat correctament.</p>
+            <button onClick={() => window.location.reload()} className="bg-orange-600 text-white px-12 py-5 rounded-2xl font-black uppercase italic tracking-widest text-xs shadow-lg active:scale-95 transition-transform">TORNAR</button>
+          </div>
+        )}
+      </main>
+      
+      <footer className="text-center py-16 opacity-20">
+        <div className="flex flex-col items-center gap-2">
+          <h4 className="font-black italic text-sm tracking-widest">COLLA DEL TRACTOR</h4>
+          <p className="text-[8px] font-black uppercase tracking-[0.5em] text-slate-500 italic">Lliçà de Vall • Est. 2009</p>
+        </div>
+      </footer>
+    </div>
+  );
+}
