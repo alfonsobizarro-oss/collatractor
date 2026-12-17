@@ -34,7 +34,7 @@ export interface AppState {
   settings: Record<string, any>;
   parties: Party[]; products: Product[]; gallery: GalleryItem[];
   myRegistrations: Registration[]; myOrders: Order[];
-  users?: Profile[]; registrations?: Registration[]; orders?: Order[]; scans?: Scan[];
+  users?: Profile[]; importedMembers?: any[]; importedOrders?: any[]; registrations?: Registration[]; orders?: Order[]; scans?: Scan[];
   program?: any[]; collas?: any[]; events?: any[]; results?: any[]; bets?: any[]; myBets?: any[];
   shifts?: any[]; shiftSignups?: any[]; photos?: any[]; announcements?: any[]; trophies?: any[];
 }

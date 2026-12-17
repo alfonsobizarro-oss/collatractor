@@ -7,6 +7,7 @@ import type { AppState, Party, Product } from '@/lib/types';
 import { Announcements, ProgramAndShifts, Competition, Branding, PhotoSubmit, AdminRecords, History } from './festes';
 import { logoOficial, mascotaOficial } from './branding-data';
 import { shopImageFor } from './shop-images';
+import { AdminImport } from './admin-import';
 
 export type Lang = 'es' | 'ca';
 type Tab = 'inici' | 'carnet' | 'festes' | 'competicio' | 'botiga' | 'galeria' | 'imatge' | 'contacte' | 'porta' | 'admin';
@@ -451,6 +452,7 @@ function Admin({ state, run, lang }: { state: AppState; run: any; lang: Lang }) 
   return (
     <section><h2>{t('Administración', 'Administració')}</h2>
       <AdminRecords state={state} run={run} lang={lang} />
+      {can(me.role, 'manage_users') && <AdminImport state={state} run={run} lang={lang} />}
 
       {can(me.role, 'manage_users') && (
         <div className="card"><h3>{t('Usuarios y roles', 'Usuaris i rols')}</h3>

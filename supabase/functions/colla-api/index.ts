@@ -87,6 +87,10 @@ async function loadState(me: Profile) {
     state.users = (users.data || []).map((u: Profile) =>
       can(me.role, 'manage_users') ? u : { ...u, email: '', phone: '', dni: '', birth_date: null });
     state.registrations = regs.data || [];
+    if (can(me.role,'manage_users')) {
+      const [im,io]=await Promise.all([db.from('ct_imported_members').select('*').order('created_at',{ascending:false}).limit(500),db.from('ct_imported_orders').select('*').order('created_at',{ascending:false}).limit(500)]);
+      state.importedMembers=im.data||[]; state.importedOrders=io.data||[];
+    }
     state.orders = orders.data || [];
     state.scans = scans.data || [];
   }
@@ -410,6 +414,35 @@ Deno.serve(async (req: Request) => {
         else if (str(g.image_url, 500)) await db.from('ct_gallery').insert({ title: str(g.title, 160), image_url: str(g.image_url, 500), sort: int(g.sort, -1000, 1000) ?? 0 });
         else return fail('Falta la URL de la foto.');
         break;
+      }
+
+      case 'admin.import': {
+        need('manage_users');
+        const kind=str(body.kind,20); if(!['members','orders'].includes(kind)) return fail('Tipo de importación no válido.');
+        const rows=Array.isArray(body.rows)?body.rows.slice(0,2000):[]; if(!rows.length) return fail('Archivo sin filas válidas.');
+        const {data:batch,error:be}=await db.from('ct_import_batches').insert({kind,source:str(body.source,80)||'web',filename:str(body.filename,200),rows_count:rows.length,imported_by:profile.id}).select('*').single();
+        if(be) throw be;
+        const {data:users}=await db.from('ct_profiles').select('*');
+        const byEmail=new Map((users||[]).map((u:any)=>[String(u.email).toLowerCase(),u]));
+        let matched=0;
+        for(const r of rows){
+          const email=str(r.email,160).toLowerCase(); const user=byEmail.get(email);
+          if(kind==='members'){
+            const row={batch_id:batch.id,email,name:str(r.name,120),phone:str(r.phone,30),dni:str(r.dni,20).toUpperCase(),birth_date:r.birth_date||null,shirt_size:['S','M','L','XL'].includes(r.shirt_size)?r.shirt_size:'',quota_tier:TIERS.includes(r.quota_tier)?r.quota_tier:'soci1',quota_paid:r.quota_paid===true,matched_user_id:user?.id||null,raw:r.raw||{}};
+            const q=email?db.from('ct_imported_members').upsert(row,{onConflict:'email'}):db.from('ct_imported_members').insert(row);
+            // upsert por índice parcial no siempre resuelve: buscar antes
+            if(email){const {data:ex}=await db.from('ct_imported_members').select('id').ilike('email',email).maybeSingle(); const {error}=ex?await db.from('ct_imported_members').update(row).eq('id',ex.id):await db.from('ct_imported_members').insert(row); if(error) throw error;}
+            else {const {error}=await q; if(error) throw error;}
+            if(user){matched++; const upd:any={}; if(row.name&&!user.name)upd.name=row.name; if(row.phone&&!user.phone)upd.phone=row.phone; if(row.dni&&!user.dni)upd.dni=row.dni; if(row.birth_date&&!user.birth_date)upd.birth_date=row.birth_date; if(row.shirt_size&&!user.shirt_size)upd.shirt_size=row.shirt_size; upd.quota_tier=row.quota_tier; if(row.quota_paid){upd.quota_status='paid';upd.quota_year=new Date().getFullYear();} await db.from('ct_profiles').update(upd).eq('id',user.id);}
+          } else {
+            const row={batch_id:batch.id,order_ref:str(r.order_ref,120),email,name:str(r.name,120),phone:str(r.phone,30),product:str(r.product,300),qty:int(r.qty,1,20)??1,amount_cents:int(r.amount_cents,0,10000000)??0,status:str(r.status,60)||'pending',ordered_at:r.ordered_at||null,note:str(r.note,500),matched_user_id:user?.id||null,raw:r.raw||{}};
+            if(user)matched++;
+            if(row.order_ref){const {data:ex}=await db.from('ct_imported_orders').select('id').eq('order_ref',row.order_ref).maybeSingle(); const {error}=ex?await db.from('ct_imported_orders').update(row).eq('id',ex.id):await db.from('ct_imported_orders').insert(row); if(error) throw error;}
+            else {const {error}=await db.from('ct_imported_orders').insert(row); if(error) throw error;}
+          }
+        }
+        await audit(profile.id,'admin.import',{kind,rows:rows.length,matched,filename:str(body.filename,200)});
+        return json({imported:rows.length,matched,state:await loadState(profile)});
       }
       default:
         if (action) return fail('Acción no reconocida.', 404);
