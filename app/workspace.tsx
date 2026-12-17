@@ -106,30 +106,34 @@ export default function Workspace({ state, api, lang, onSignOut }: {
       {tab === 'inici' && (
         <section>
           <Announcements state={current} lang={lang} />
-          <div className="hero">
-            <img className="tractor" src={logoOficial} alt={appName} />
+          <div className="home-hero">
+            <img className="home-logo" src={logoOficial} alt={appName} />
+            <img className="home-mascota" src={mascotaOficial} alt={t('Mascota de la colla', 'Mascota de la colla')} />
             <h2>{t('La mejor colla de Lliçà de Vall', 'La millor colla de Lliçà de Vall')}</h2>
-            <p className="muted">{t('Desde el 2009', 'Des del 2009')} · Lliçà de Vall</p>
+            <p className="muted">{t('Desde el 2009', 'Des del 2009')} · {me.name || me.email} · <span className="badge">{t(...ROLE_LABEL[me.role])}</span></p>
           </div>
-          <div className="card">
-            <p><strong>{me.name || me.email}</strong> <span className="badge">{t(...ROLE_LABEL[me.role])}</span></p>
-            <p className="muted">{t('N.º de asociado', 'Núm. d’associat')}: {me.member_no}</p>
-            <button className="big" onClick={() => setTab('carnet')}>{t('Mi carnet con QR', 'El meu carnet amb QR')}</button>
-            <button className="big secondary" onClick={() => setTab('festes')}>{t('Fiestas y cuotas', 'Festes i quotes')}</button>
-            <button className="big secondary" onClick={() => setTab('competicio')}>{t('Competiciones y porra','Competicions i porra')}</button>
-            <button className="big secondary" onClick={() => setTab('botiga')}>{t('Merchan · Tienda online', 'Merchan · Botiga online')}</button>
-            {onSignOut && <button className="big secondary" onClick={onSignOut}>{t('Cerrar sesión', 'Tanca la sessió')}</button>}
-          </div>
-          <div className="card" style={{ textAlign: 'center' }}>
-            <img src={mascotaOficial} alt={t('Mascota esqueleto de la colla', 'Mascota esquelet de la colla')} style={{ maxHeight: 220 }} />
-            <p>{t('Si quieres vivir las fiestas de Vall de otra manera, disfrutando de un ambiente muy familiar en un entorno único y participando en todas las pruebas y escenas… ¡Apúntate a la colla naranja, la mejor colla de Lliçà de Vall!',
-              'Si voleu viure les festes de Vall d’una altra manera, gaudint d’un entorn molt familiar amb un entorn únic i participant en totes les proves, escenes, etc.… Apunteu-vos a la colla taronja, la millor colla de Lliçà de Vall!')}</p>
-          </div>
-          <div className="card">
-            <h3>{t('¿Quieres formar parte de la mejor colla de Lliçà de Vall?', 'Vols formar part de la millor colla de Lliçà de Vall?')}</h3>
-            <p className="muted">{t('Comparte la app con quien quiera apuntarse: se registra con sus datos y administración aprueba el alta.', 'Comparteix l’app amb qui vulgui apuntar-se: es registra amb les seves dades i administració aprova l’alta.')}</p>
-            <button className="big green" onClick={async () => { const url = window.location.origin + '/?apuntarse=1'; const text = t('Apúntate a La Colla del Tractor:', 'Apunta’t a La Colla del Tractor:'); try { if (navigator.share) await navigator.share({ title: 'La Colla del Tractor', text, url }); else { await navigator.clipboard.writeText(text + ' ' + url); alert(t('Enlace copiado: ', 'Enllaç copiat: ') + url); } } catch {} }}>{t('Compartir enlace de inscripción', 'Comparteix l’enllaç d’inscripció')}</button>
-          </div>
+          <nav className="home-grid" aria-label={t('Accesos', 'Accessos')}>
+            {([
+              ['carnet','🪪','Mi carnet QR','El meu carnet QR','Entrada y cuota','Entrada i quota'],
+              ['festes','🎉','Fiestas','Festes','Programa y turnos','Programa i torns'],
+              ['competicio','🏆','Competición','Competició','Clasificación y porra','Classificació i porra'],
+              ['botiga','🛒','Tienda','Botiga','Merchan de la colla','Merchan de la colla'],
+              ['galeria','📸','Galería','Galeria','Fotos de la fiesta','Fotos de la festa'],
+              ['imatge','🎨','Imagen','Imatge','Logo y mascota','Logo i mascota'],
+              ['contacte','💬','Contacto','Contacte','Habla con la colla','Parla amb la colla'],
+              ...(staff ? [
+                ['porta','📷','Puerta QR','Porta QR','Escanear carnets','Escanejar carnets'],
+                ['admin','⚙️','Admin','Admin','Socios y gestión','Socis i gestió'],
+              ] as const : []),
+            ] as const).map(([id, icon, es, ca, des, dca]) => (
+              <button key={id} className="home-tile" onClick={() => setTab(id as Tab)}>
+                <span className="home-icon" aria-hidden="true">{icon}</span>
+                <strong>{t(es, ca)}</strong><small>{t(des, dca)}</small>
+              </button>
+            ))}
+          </nav>
+          <button className="big green" onClick={async () => { const url = window.location.origin + '/?apuntarse=1'; const text = t('Apúntate a La Colla del Tractor:', 'Apunta’t a La Colla del Tractor:'); try { if (navigator.share) await navigator.share({ title: 'La Colla del Tractor', text, url }); else { await navigator.clipboard.writeText(text + ' ' + url); alert(t('Enlace copiado: ', 'Enllaç copiat: ') + url); } } catch {} }}>{t('Compartir enlace de inscripción', 'Comparteix l’enllaç d’inscripció')}</button>
+          {onSignOut && <button className="btn" style={{width:'100%'}} onClick={onSignOut}>{t('Cerrar sesión', 'Tanca la sessió')}</button>}
         </section>
       )}
       {tab === 'carnet' && <Carnet state={current} run={run} lang={lang} appName={appName} />}

@@ -101,3 +101,15 @@ small { color: var(--muted); }
 @keyframes splash-mascota { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .splash { display: none; } }
+
+/* Portada juvenil: logo + mascota y accesos grandes */
+.home-hero{text-align:center;padding:6px 0 2px;position:relative}
+.home-logo{width:min(68vw,300px);filter:drop-shadow(0 12px 26px rgba(242,109,0,.35))}
+.home-mascota{height:118px;margin:-34px auto -8px;display:block}
+.home-hero h2{font-size:30px;margin:4px 0;text-transform:uppercase;letter-spacing:.02em}
+.home-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin:18px 0}
+@media(min-width:700px){.home-grid{grid-template-columns:repeat(3,1fr)}}
+.home-tile{min-height:142px;border:2px solid var(--border);border-radius:24px;background:linear-gradient(160deg,var(--surface2),var(--surface));color:var(--text);cursor:pointer;padding:18px 12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;box-shadow:0 8px 20px rgba(0,0,0,.25)}
+.home-tile:active{transform:scale(.97);border-color:var(--accent)}
+.home-tile strong{font-size:21px;line-height:1.1}
+.home-icon{font-size:52px;line-height:1;filter:drop-shadow(0 5px 8px rgba(0,0,0,.35))}
