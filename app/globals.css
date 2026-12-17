@@ -1,0 +1,93 @@
+/* La Colla del Tractor — diseño móvil primero, botones grandes.
+   Marca real: naranja tractor / negro / tierra (logo oficial). */
+:root {
+  --bg: #14100c; --surface: #211a13; --surface2: #2b2117; --text: #f5ead9;
+  --muted: #c9b69a; --accent: #f26d00; --accent2: #ffb347; --green: #7fae3f;
+  --danger: #e5484d; --ok: #46a758; --border: #453626; --radius: 16px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 17px; line-height: 1.45;
+}
+a { color: var(--accent2); }
+button, input, select, textarea { font: inherit; }
+.wrap { max-width: 880px; margin: 0 auto; padding: 16px 16px 110px; }
+header.top {
+  display: flex; align-items: center; gap: 12px; padding: 14px 16px;
+  background: linear-gradient(180deg, #241a10, var(--bg)); border-bottom: 2px solid var(--accent);
+  position: sticky; top: 0; z-index: 10;
+}
+header.top img.logo { width: 52px; height: 52px; border-radius: 50%; }
+header.top h1 { font-size: 20px; margin: 0; line-height: 1.15; }
+header.top .sub { color: var(--muted); font-size: 13px; }
+.lang { margin-left: auto; display: flex; gap: 6px; }
+.lang button { min-height: 44px; min-width: 52px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 18px; margin: 14px 0;
+}
+.hero { text-align: center; padding: 10px 0 0; }
+.hero img.tractor { max-width: 260px; width: 70%; filter: invert(0.92) sepia(0.4) saturate(2) hue-rotate(-15deg); }
+.hero h2 { font-size: 28px; margin: 8px 0 4px; }
+.muted { color: var(--muted); }
+.big {
+  display: block; width: 100%; min-height: 60px; padding: 14px 18px; margin: 10px 0;
+  border: 0; border-radius: var(--radius); background: var(--accent); color: #fff;
+  font-size: 19px; font-weight: 700; cursor: pointer; text-align: center;
+}
+.big:disabled { opacity: .5; }
+.big.secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+.big.green { background: var(--green); }
+.big.danger { background: var(--danger); }
+.btn {
+  min-height: 48px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--text); cursor: pointer; font-weight: 600;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+input, select, textarea {
+  width: 100%; min-height: 54px; padding: 12px 14px; margin: 6px 0 14px;
+  border-radius: 12px; border: 1px solid var(--border); background: #171209; color: var(--text);
+}
+label { font-weight: 600; display: block; margin-top: 8px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.row > * { flex: 1; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.badge {
+  display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 700;
+  background: var(--surface2); border: 1px solid var(--border); color: var(--accent2);
+}
+.badge.example { color: #ffd60a; border-color: #8a6d00; }
+.badge.ok { color: #7ee2a0; } .badge.bad { color: #ff9a9e; }
+.price { font-size: 22px; font-weight: 800; color: var(--accent2); }
+.error { background: #3d1416; border: 1px solid var(--danger); padding: 14px; border-radius: 12px; margin: 12px 0; }
+.notice { background: #26330f; border: 1px solid var(--green); padding: 14px; border-radius: 12px; margin: 12px 0; }
+.demo-banner { background: #4a3503; border-bottom: 2px solid #ffd60a; padding: 10px 16px; font-size: 15px; }
+nav.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; overflow-x: auto; background: #1c150e; border-top: 2px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+nav.tabs button {
+  flex: 1 0 auto; min-height: 64px; min-width: 76px; background: none; border: 0;
+  color: var(--muted); font-size: 14px; font-weight: 700; cursor: pointer; padding: 8px 6px;
+}
+nav.tabs button.on { color: var(--accent2); box-shadow: inset 0 3px 0 var(--accent); }
+.carnet {
+  background: linear-gradient(150deg, #2b1a08, #171209 60%); border: 2px solid var(--accent);
+  border-radius: 22px; padding: 20px; text-align: center;
+}
+.carnet img.logo { width: 84px; height: 84px; border-radius: 50%; }
+.carnet .qr { background: #fff; border-radius: 16px; padding: 14px; display: inline-block; margin: 12px 0; }
+.carnet .qr img { width: 240px; height: 240px; display: block; }
+.scan-result { text-align: center; padding: 22px; border-radius: var(--radius); margin: 14px 0; font-size: 20px; font-weight: 700; }
+.scan-result.ok { background: #17351f; border: 2px solid var(--ok); }
+.scan-result.bad { background: #3d1416; border: 2px solid var(--danger); }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+td, th { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.gallery img { width: 100%; border-radius: 12px; display: block; }
+video.scanner { width: 100%; border-radius: var(--radius); background: #000; }
+small { color: var(--muted); }

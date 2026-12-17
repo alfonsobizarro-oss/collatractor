@@ -1,0 +1,187 @@
+-- La Colla del Tractor — esquema inicial (proyecto Supabase PROPIO, separado
+-- de cualquier otro). Patrón server-only como Staff Taximés: RLS activado en
+-- todas las tablas y sin permisos para anon/authenticated; el navegador nunca
+-- lee ni escribe estas tablas. Todo pasa por la Edge Function `colla-api`,
+-- que usa service_role y valida sesión + rol en servidor en cada acción.
+-- Por eso no hay políticas permisivas: la política efectiva es "denegar todo"
+-- a los roles de navegador y autorizar en la Edge Function.
+
+create extension if not exists pgcrypto;
+
+-- Perfiles: 1 fila por usuario de Supabase Auth.
+create table public.ct_profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text not null,
+  name text not null default '',
+  phone text not null default '',
+  -- DNI: dato sensible. Solo lo devuelve la Edge Function a admin/superadmin;
+  -- nunca va en el QR ni en respuestas a editores/usuarios.
+  dni text not null default '',
+  birth_date date,
+  shirt_size text not null default '' check (shirt_size in ('','S','M','L','XL')),
+  adult_confirmed boolean not null default false,
+  quota_tier text not null default 'soci1' check (quota_tier in ('soci1','soci2','soci3','soci4')),
+  quota_status text not null default 'pending' check (quota_status in ('pending','paid')),
+  quota_year integer,
+  member_no bigint generated always as identity unique,
+  role text not null default 'user' check (role in ('superadmin','admin','editor','user')),
+  status text not null default 'pending' check (status in ('pending','active','blocked')),
+  qr_version integer not null default 1 check (qr_version >= 1),
+  created_at timestamptz not null default now()
+);
+
+-- Ajustes editables en administración (nombre, cuotas por defecto, contacto…).
+create table public.ct_settings (
+  key text primary key,
+  value jsonb not null
+);
+insert into public.ct_settings(key, value) values
+  ('app', '{"name":"La Colla del Tractor","town":"Lliçà de Vall","since":2009,"tagline_es":"La mejor colla de Lliçà de Vall","tagline_ca":"La millor colla de Lliçà de Vall"}'),
+  -- Cuotas reales actuales (céntimos), editables en administración:
+  -- Soci 1 básico 10 € · Soci 2 +pack merch 20 € · Soci 3 +alcohol +18 50 €
+  -- Soci 4 completa pack+alcohol 60 €.
+  ('default_quotas', '{"soci1":1000,"soci2":2000,"soci3":5000,"soci4":6000,"drinks_included":4,"alcohol_included":2}'),
+  ('contact', '{"email":"","phone":"","address":"Lliçà de Vall","notes":""}')
+on conflict (key) do nothing;
+
+-- Calendario de fiestas editable (la web actual no publica fechas).
+-- Bebidas/alcohol incluidos por fiesta según cuota del socio.
+create table public.ct_parties (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  description text not null default '',
+  starts_at timestamptz not null,
+  place text not null default '',
+  extra_price_cents integer not null default 0 check (extra_price_cents >= 0),
+  drinks_included integer not null default 4 check (drinks_included >= 0),
+  alcohol_included integer not null default 2 check (alcohol_included >= 0),
+  active boolean not null default true,
+  created_by uuid references public.ct_profiles(id),
+  created_at timestamptz not null default now()
+);
+
+-- Inscripción de un usuario a una fiesta con su cuota elegida.
+create table public.ct_party_registrations (
+  id uuid primary key default gen_random_uuid(),
+  party_id uuid not null references public.ct_parties(id) on delete cascade,
+  user_id uuid not null references public.ct_profiles(id) on delete cascade,
+  tier text not null check (tier in ('soci1','soci2','soci3','soci4')),
+  price_cents integer not null default 0 check (price_cents >= 0),
+  payment_status text not null default 'pending' check (payment_status in ('pending','paid','free')),
+  created_at timestamptz not null default now(),
+  unique (party_id, user_id)
+);
+
+-- Registro de escaneos en puerta (auditoría completa, también los rechazados).
+create table public.ct_scans (
+  id uuid primary key default gen_random_uuid(),
+  party_id uuid not null references public.ct_parties(id) on delete cascade,
+  user_id uuid references public.ct_profiles(id) on delete set null,
+  scanned_by uuid references public.ct_profiles(id) on delete set null,
+  kind text not null check (kind in ('entry','drink','alcohol','pack')),
+  season integer not null default extract(year from now())::integer,
+  result text not null check (result in ('ok','already_entered','not_registered','no_drinks_left','no_alcohol_left','not_entered_yet','invalid_qr','inactive_user','no_pack_in_tier','pack_already_delivered')),
+  created_at timestamptz not null default now()
+);
+-- Anti-reutilización reforzada en base de datos: un solo acceso válido por
+-- usuario y fiesta, aunque dos móviles escaneen a la vez.
+create unique index ct_scans_one_entry_idx
+  on public.ct_scans(party_id, user_id)
+  where kind = 'entry' and result = 'ok';
+-- Pack merch sin duplicados: una entrega válida por socio y temporada.
+create unique index ct_scans_one_pack_idx
+  on public.ct_scans(user_id, season)
+  where kind = 'pack' and result = 'ok';
+create index ct_scans_party_idx on public.ct_scans(party_id, created_at desc);
+
+-- Tienda de merchandising (Merchan). is_example marca artículos de ejemplo.
+create table public.ct_products (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  description text not null default '',
+  price_cents integer not null default 0 check (price_cents >= 0),
+  sizes text[] not null default '{}',
+  stock integer check (stock is null or stock >= 0), -- null = sin control de stock
+  image_url text not null default '',
+  active boolean not null default true,
+  is_example boolean not null default false,
+  sort integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+-- Pedidos: nacen en pending_payment. Arquitectura preparada para Stripe/Bizum
+-- (payment_provider/payment_ref) sin cobrar todavía.
+create table public.ct_orders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.ct_profiles(id) on delete cascade,
+  status text not null default 'pending_payment'
+    check (status in ('pending_payment','paid','preparing','delivered','cancelled')),
+  total_cents integer not null check (total_cents >= 0),
+  payment_provider text not null default 'manual' check (payment_provider in ('manual','stripe','bizum')),
+  payment_ref text not null default '',
+  note text not null default '',
+  created_at timestamptz not null default now()
+);
+create table public.ct_order_items (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.ct_orders(id) on delete cascade,
+  product_id uuid references public.ct_products(id) on delete set null,
+  name text not null,
+  size text not null default '',
+  qty integer not null check (qty between 1 and 20),
+  unit_cents integer not null check (unit_cents >= 0)
+);
+create index ct_orders_user_idx on public.ct_orders(user_id, created_at desc);
+
+-- Galería (fotos enlazadas; subida de archivos = fase posterior con Storage).
+create table public.ct_gallery (
+  id uuid primary key default gen_random_uuid(),
+  title text not null default '',
+  image_url text not null,
+  sort integer not null default 0,
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- Auditoría de acciones de administración.
+create table public.ct_audit (
+  id bigint generated always as identity primary key,
+  actor_id uuid references public.ct_profiles(id) on delete set null,
+  action text not null,
+  detail jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+-- RLS: denegar todo a navegador; solo service_role (Edge Function).
+alter table public.ct_profiles enable row level security;
+alter table public.ct_settings enable row level security;
+alter table public.ct_parties enable row level security;
+alter table public.ct_party_registrations enable row level security;
+alter table public.ct_scans enable row level security;
+alter table public.ct_products enable row level security;
+alter table public.ct_orders enable row level security;
+alter table public.ct_order_items enable row level security;
+alter table public.ct_gallery enable row level security;
+alter table public.ct_audit enable row level security;
+
+revoke all on public.ct_profiles, public.ct_settings, public.ct_parties,
+  public.ct_party_registrations, public.ct_scans, public.ct_products,
+  public.ct_orders, public.ct_order_items, public.ct_gallery, public.ct_audit
+  from anon, authenticated;
+grant all on public.ct_profiles, public.ct_settings, public.ct_parties,
+  public.ct_party_registrations, public.ct_scans, public.ct_products,
+  public.ct_orders, public.ct_order_items, public.ct_gallery, public.ct_audit
+  to service_role;
+
+-- Catálogo real de la tienda Merchan actual (precios verificados 2026-12-17).
+-- Tallas/stock editables en administración; stock null = sin control.
+insert into public.ct_products(name, description, price_cents, sizes, stock, is_example, sort) values
+  ('Camiseta 2026 tractopiedra', 'Camiseta técnica logo 2026 (la del pack Soci 2/4).', 1100, '{S,M,L,XL}', null, false, 1),
+  ('Camiseta algodón colla', '', 1100, '{S,M,L,XL}', null, false, 2),
+  ('Camiseta Junior old school', '', 800, '{S,M,L}', null, false, 3),
+  ('Camiseta old school técnica', '', 1000, '{S,M,L,XL}', null, false, 4),
+  ('Sudadera old school naranja', '', 2500, '{S,M,L,XL}', null, false, 5),
+  ('Pañuelo', '', 600, '{}', null, false, 6),
+  ('Cuelgavaso', 'Incluido en el pack Soci 2/4.', 150, '{}', null, false, 7),
+  ('Vaso', 'Incluido en el pack Soci 2/4.', 150, '{}', null, false, 8)
+on conflict do nothing;
