@@ -8,6 +8,7 @@ import { Announcements, ProgramAndShifts, Competition, Branding, PhotoSubmit, Ad
 import { logoOficial, mascotaOficial } from './branding-data';
 import { shopImageFor } from './shop-images';
 import { AdminImport } from './admin-import';
+import { AdminMembers } from './admin-members';
 
 export type Lang = 'es' | 'ca';
 type Tab = 'inici' | 'carnet' | 'festes' | 'competicio' | 'botiga' | 'galeria' | 'imatge' | 'contacte' | 'porta' | 'admin';
@@ -105,7 +106,7 @@ export default function Workspace({ state, api, lang, onSignOut }: {
           <div className="card">
             <h3>{t('¿Quieres formar parte de la mejor colla de Lliçà de Vall?', 'Vols formar part de la millor colla de Lliçà de Vall?')}</h3>
             <p className="muted">{t('Comparte la app con quien quiera apuntarse: se registra con sus datos y administración aprueba el alta.', 'Comparteix l’app amb qui vulgui apuntar-se: es registra amb les seves dades i administració aprova l’alta.')}</p>
-            <button className="big green" onClick={() => setTab('contacte')}>{t('¡Apúntate!', 'Apunta’t!')}</button>
+            <button className="big green" onClick={async () => { const url = window.location.origin + '/?apuntarse=1'; const text = t('Apúntate a La Colla del Tractor:', 'Apunta’t a La Colla del Tractor:'); try { if (navigator.share) await navigator.share({ title: 'La Colla del Tractor', text, url }); else { await navigator.clipboard.writeText(text + ' ' + url); alert(t('Enlace copiado: ', 'Enllaç copiat: ') + url); } } catch {} }}>{t('Compartir enlace de inscripción', 'Comparteix l’enllaç d’inscripció')}</button>
           </div>
         </section>
       )}
@@ -454,29 +455,7 @@ function Admin({ state, run, lang }: { state: AppState; run: any; lang: Lang }) 
       <AdminRecords state={state} run={run} lang={lang} />
       {can(me.role, 'manage_users') && <AdminImport state={state} run={run} lang={lang} />}
 
-      {can(me.role, 'manage_users') && (
-        <div className="card"><h3>{t('Usuarios y roles', 'Usuaris i rols')}</h3>
-          <table><tbody>
-            {(state.users || []).map((u) => (
-              <tr key={u.id}><td><strong>{u.name || u.email}</strong><br />
-                    <small>{u.email} · {t('n.º', 'núm.')} {u.member_no} · {u.status}<br />
-                    {t(...TIER_LABEL[u.quota_tier])} · {u.quota_status === 'paid' ? t('cuota pagada', 'quota pagada') : t('cuota pendiente', 'quota pendent')}
-                    {u.shirt_size && <> · {t('talla', 'talla')} {u.shirt_size}</>}
-                    {u.dni && <><br />DNI: {u.dni}</>}{u.birth_date && <> · {u.birth_date}</>}</small></td>
-                <td>
-                  <select value={u.role} disabled={u.id === me.id} onChange={(e) => run({ type: 'admin.user', userId: u.id, role: e.target.value })}>
-                    {['superadmin', 'admin', 'editor', 'user'].map((r) => <option key={r} value={r}>{t(...ROLE_LABEL[r])}</option>)}
-                  </select>
-                  <div className="row">
-                    {u.quota_status !== 'paid' && <button className="btn primary" onClick={() => run({ type: 'admin.user', userId: u.id, quota_status: 'paid' })}>{t('Cuota pagada', 'Quota pagada')}</button>}
-                    {u.status !== 'active' && <button className="btn primary" onClick={() => run({ type: 'admin.user', userId: u.id, status: 'active' })}>{t('Aprobar', 'Aprova')}</button>}
-                    {u.status === 'active' && u.id !== me.id && <button className="btn" onClick={() => run({ type: 'admin.user', userId: u.id, status: 'blocked' })}>{t('Bloquear', 'Bloqueja')}</button>}
-                  </div>
-                </td></tr>
-            ))}
-          </tbody></table>
-        </div>
-      )}
+      {can(me.role, 'manage_users') && <AdminMembers state={state} run={run} lang={lang} />}
 
       {can(me.role, 'manage_settings') && (
         <div className="card"><h3>{t('Cuotas de socio (Soci 1–4)', 'Quotes de soci (Soci 1–4)')}</h3>

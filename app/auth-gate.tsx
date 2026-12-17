@@ -39,6 +39,7 @@ export default function AuthGate() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setSplash(false);
     const splashTimer = setTimeout(() => setSplash(false), 1500);
     try { setLang((localStorage.getItem('colla-language') as Lang) || 'ca'); } catch {}
+    try { const params = new URLSearchParams(window.location.search); if (params.has('apuntarse') || params.has('inscripcio')) setMode('register'); } catch {}
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     if (DEMO_MODE) {
       demoApi({ type: 'state' }).then((d) => { setState(d.state); setDemoUserId(d.state.me.id); setReady(true); });
