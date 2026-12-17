@@ -39,10 +39,15 @@ export default function AuthGate() {
       demoApi({ type: 'state' }).then((d) => { setState(d.state); setDemoUserId(d.state.me.id); setReady(true); });
       return;
     }
-    const client = supabase();
-    const { data: { subscription } } = client.auth.onAuthStateChange((_event, next) => { setSession(next); setReady(true); });
-    client.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); }).catch(() => setReady(true));
-    return () => subscription.unsubscribe();
+    // Nunca quedarse en «…»: si Auth tarda o falla, se muestra el acceso.
+    const fallback = setTimeout(() => setReady(true), 2500);
+    let subscription: { unsubscribe: () => void } | undefined;
+    try {
+      const client = supabase();
+      subscription = client.auth.onAuthStateChange((_event, next) => { setSession(next); setReady(true); }).data.subscription;
+      client.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); }).catch(() => setReady(true));
+    } catch { setReady(true); }
+    return () => { clearTimeout(fallback); subscription?.unsubscribe(); };
   }, []);
 
   useEffect(() => {

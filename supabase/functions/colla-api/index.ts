@@ -20,8 +20,13 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 });
 const QR_SECRET = Deno.env.get('COLLA_QR_SECRET') || '';
 
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
 const json = (value: Record<string, unknown>, status = 200) =>
-  Response.json(value, { status, headers: { 'Cache-Control': 'private, no-store' } });
+  Response.json(value, { status, headers: { ...CORS, 'Cache-Control': 'private, no-store' } });
 const fail = (message: string, status = 400) => json({ error: message }, status);
 const str = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max);
 const int = (v: unknown, min: number, max: number) => {
@@ -70,7 +75,7 @@ async function loadState(me: Profile) {
 
 Deno.serve(async (req: Request) => {
   try {
-    if (req.method === 'OPTIONS') return new Response(null, { headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type' } });
+    if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const token = req.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
     if (!token) return fail('Inicia sesión para acceder.', 401);
     const { data: identity, error: authError } = await db.auth.getUser(token);
