@@ -1,15 +1,12 @@
-// Arquitectura de pagos preparada, SIN cobrar todavía.
-// Los pedidos nacen en `pending_payment`. Cuando administración decida:
-//  - Stripe: crear Checkout Session en la Edge Function (secret
-//    STRIPE_SECRET_KEY) y marcar `paid` solo desde webhook verificado
-//    (STRIPE_WEBHOOK_SECRET) en una función `colla-stripe-webhook`.
-//  - Bizum: vía pasarela bancaria/Redsys o Bizum para empresas; guardar la
-//    referencia en ct_orders.payment_ref y confirmar igual por webhook o
-//    manualmente en administración.
-// Nunca se piden ni se guardan claves en el cliente ni en el repo.
+// Pasarela de pago: Stripe Checkout creado en servidor (Edge Function
+// colla-api) y confirmado solo por webhook firmado
+// (colla-stripe-webhook) o verificación servidor contra la API de Stripe.
+// Claves SOLO como secrets de Supabase: STRIPE_SECRET_KEY y
+// STRIPE_WEBHOOK_SECRET. Nunca en cliente, repo ni chat. Ver docs/STRIPE.md.
+// Sin clave, la app sigue con pago manual confirmado en administración.
 export type PaymentProvider = 'manual' | 'stripe' | 'bizum';
 export const PAYMENT_PROVIDERS: { id: PaymentProvider; enabled: boolean }[] = [
-  { id: 'manual', enabled: true },   // pago en mano / transferencia, confirmado en admin
-  { id: 'stripe', enabled: false },  // pendiente de claves
-  { id: 'bizum', enabled: false },   // pendiente de alta Bizum empresas
+  { id: 'manual', enabled: true },
+  { id: 'stripe', enabled: true }, // activo cuando STRIPE_SECRET_KEY existe en Supabase
+  { id: 'bizum', enabled: false }, // vía Stripe si la cuenta lo tiene activado
 ];

@@ -48,6 +48,11 @@ const SCAN_REASON: Record<string, [string, string]> = {
   inactive_user: ['Usuario no activo', 'Usuari no actiu'],
 };
 
+async function payWithStripe(run: any, body: Record<string, unknown>) {
+  const data = await run({ type: 'payment.checkout', ...body });
+  if (data.checkoutUrl) window.location.assign(data.checkoutUrl);
+}
+
 export default function Workspace({ state, api, lang, onSignOut }: {
   state: AppState; api: Api; lang: Lang; onSignOut?: () => void;
 }) {
@@ -67,6 +72,23 @@ export default function Workspace({ state, api, lang, onSignOut }: {
       return data;
     } catch (e) { setError(e instanceof Error ? e.message : 'Error'); throw e; }
   }, [api]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const pago = params.get('pago'); const paymentId = params.get('payment_id');
+    if (!pago) return;
+    window.history.replaceState({}, '', window.location.pathname);
+    if (pago === 'ok' && paymentId) {
+      run({ type: 'payment.confirm', paymentId }).then((data: any) => {
+        setNotice(data.paymentStatus === 'paid'
+          ? t('Pago confirmado. ¡Gracias!', 'Pagament confirmat. Gràcies!')
+          : t('Pago recibido por Stripe; en unos segundos quedará confirmado. Recarga si no se actualiza.', 'Pagament rebut per Stripe; en uns segons quedarà confirmat. Recarrega si no s’actualitza.'));
+      }).catch(() => {});
+    } else if (pago === 'cancelado') {
+      setNotice(t('Pago cancelado. No se ha cobrado nada.', 'Pagament cancel·lat. No s’ha cobrat res.'));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const me = current.me;
   const staff = can(me.role, 'scan');
@@ -157,6 +179,13 @@ function Carnet({ state, run, lang, appName }: { state: AppState; run: any; lang
           <span className={`badge ${state.me.quota_status === 'paid' ? 'ok' : 'bad'}`}>{state.me.quota_status === 'paid' ? t('cuota pagada', 'quota pagada') : t('cuota pendiente de pago', 'quota pendent de pagament')}</span>{' '}
           {tierHasAlcohol(state.me.quota_tier) && <span className="badge">+18</span>}</p>
         <small>{t('Enseña este QR en la puerta. No contiene tus datos personales: es un código firmado que solo valida el servidor.', 'Ensenya aquest QR a la porta. No conté les teves dades personals: és un codi signat que només valida el servidor.')}</small>
+        {state.me.quota_status !== 'paid' && (
+          state.paymentConfig?.stripe
+            ? <button className="big green" onClick={() => payWithStripe(run, { kind: 'quota', lang })}>
+                {t('Pagar cuota con Stripe', 'Paga la quota amb Stripe')} · {formatEuros(state.settings?.default_quotas?.[state.me.quota_tier] ?? TIER_INFO[state.me.quota_tier].priceCents)}
+              </button>
+            : <p><small>{t('Pago online pendiente de conectar Stripe; administración te dirá cómo pagar la cuota.', 'Pagament en línia pendent de connectar Stripe; administració et dirà com pagar la quota.')}</small></p>
+        )}
       </div>
       <div className="card">
         <h3>{t('Mis datos', 'Les meves dades')}</h3>
@@ -194,6 +223,11 @@ function Parties({ state, run, lang }: { state: AppState; run: any; lang: Lang }
         <p>{t('Tu cuota', 'La teva quota')}: <strong>{t(...TIER_LABEL[state.me.quota_tier])}</strong>{' '}
           <span className={`badge ${state.me.quota_status === 'paid' ? 'ok' : 'bad'}`}>{state.me.quota_status === 'paid' ? t('pagada', 'pagada') : t('pendiente de pago', 'pendent de pagament')}</span></p>
         <small>{t(...TIER_DETAIL[state.me.quota_tier])} {t('Puedes cambiarla en tu carnet.', 'Pots canviar-la al carnet.')}</small>
+        {state.me.quota_status !== 'paid' && state.paymentConfig?.stripe && (
+          <button className="big green" onClick={() => payWithStripe(run, { kind: 'quota', lang })}>
+            {t('Pagar cuota con Stripe', 'Paga la quota amb Stripe')} · {formatEuros(state.settings?.default_quotas?.[state.me.quota_tier] ?? TIER_INFO[state.me.quota_tier].priceCents)}
+          </button>
+        )}
       </div>
       {state.parties.length === 0 && <p className="muted">{t('No hay fiestas anunciadas todavía. Administración publica aquí el calendario.', 'No hi ha festes anunciades encara. Administració publica aquí el calendari.')}</p>}
       {state.parties.map((party) => {
@@ -304,18 +338,28 @@ function Shop({ state, run, lang }: { state: AppState; run: any; lang: Lang }) {
         })}
         {cart.length > 0 && <>
           <p className="price">{t('Total', 'Total')}: {formatEuros(total)}</p><label>{t('Recogida','Recollida')}<select value={pickup} onChange={e=>setPickup(e.target.value)}><option value="fiesta">{t('Recoger en la fiesta (sin envío)','Recollir a la festa (sense enviament)')}</option><option value="contactar">{t('Contactad conmigo','Contacteu amb mi')}</option></select></label>
-          <button className="big green" onClick={async () => {
+          {state.paymentConfig?.stripe && (
+            <button className="big green" onClick={async () => {
+              const data = await run({ type: 'order.create', lines: cart, paymentProvider: 'stripe', pickup });
+              setCart([]);
+              if (data.orderId) await payWithStripe(run, { kind: 'order', orderId: data.orderId, lang });
+            }}>{t('Pagar con Stripe', 'Paga amb Stripe')} · {formatEuros(total)}</button>
+          )}
+          <button className="big secondary" onClick={async () => {
             await run({ type: 'order.create', lines: cart, paymentProvider: 'manual', pickup },
               t('Pedido creado, pendiente de pago. Recogida en la fiesta; administración te dirá cómo pagarlo.', 'Comanda creada, pendent de pagament. Recollida a la festa; administració et dirà com pagar-la.'));
             setCart([]);
-          }}>{t('Hacer pedido (pendiente de pago)', 'Fes la comanda (pendent de pagament)')}</button>
+          }}>{t('Hacer pedido y pagar en mano', 'Fes la comanda i paga en mà')}</button>
         </>}
       </div>
       <div className="card"><h3>{t('Mis pedidos', 'Les meves comandes')}</h3>
         {state.myOrders.length === 0 && <p className="muted">{t('Sin pedidos todavía.', 'Sense comandes encara.')}</p>}
         {state.myOrders.map((o) => (
           <p key={o.id}><strong>{formatEuros(o.total_cents)}</strong> · <span className="badge">{t(...(ORDER_LABEL[o.status] || [o.status, o.status]))}</span><br />
-            <small>{o.items.map((i) => `${i.qty}× ${i.name}${i.size ? ` (${i.size})` : ''}`).join(', ')}{o.pickup==='fiesta'?` · ${t('recogida en fiesta','recollida a la festa')}`:''}</small></p>
+            <small>{o.items.map((i) => `${i.qty}× ${i.name}${i.size ? ` (${i.size})` : ''}`).join(', ')}{o.pickup==='fiesta'?` · ${t('recogida en fiesta','recollida a la festa')}`:''}</small>
+            {o.status === 'pending_payment' && state.paymentConfig?.stripe && (
+              <><br /><button className="btn primary" onClick={() => payWithStripe(run, { kind: 'order', orderId: o.id, lang })}>{t('Pagar con Stripe', 'Paga amb Stripe')}</button></>
+            )}</p>
         ))}
       </div>
     </section>
@@ -456,6 +500,20 @@ function Admin({ state, run, lang }: { state: AppState; run: any; lang: Lang }) 
       {can(me.role, 'manage_users') && <AdminImport state={state} run={run} lang={lang} />}
 
       {can(me.role, 'manage_users') && <AdminMembers state={state} run={run} lang={lang} />}
+
+      {can(me.role, 'manage_settings') && (
+        <div className="card"><h3>{t('Pasarela de pago · Stripe', 'Passarel·la de pagament · Stripe')}</h3>
+          <p>
+            <span className={`badge ${state.paymentConfig?.stripe ? 'ok' : 'bad'}`}>{state.paymentConfig?.stripe ? t('Stripe conectado', 'Stripe connectat') : t('Stripe sin conectar', 'Stripe sense connectar')}</span>{' '}
+            <span className={`badge ${state.paymentConfig?.stripeWebhook ? 'ok' : 'bad'}`}>{state.paymentConfig?.stripeWebhook ? t('Webhook conectado', 'Webhook connectat') : t('Webhook sin conectar', 'Webhook sense connectar')}</span>
+          </p>
+          {(!state.paymentConfig?.stripe || !state.paymentConfig?.stripeWebhook) && (
+            <small>{t('Para activarlo: en Supabase (proyecto Colla-Tractores) → Edge Functions → Secrets añade STRIPE_SECRET_KEY de vuestra cuenta Stripe y STRIPE_WEBHOOK_SECRET del webhook. Nunca pegues las claves en el chat ni en la app. Guía completa en docs/STRIPE.md del repo.',
+              'Per activar-lo: a Supabase (projecte Colla-Tractores) → Edge Functions → Secrets afegeix STRIPE_SECRET_KEY del vostre compte Stripe i STRIPE_WEBHOOK_SECRET del webhook. Mai enganxis les claus al xat ni a l’app. Guia completa a docs/STRIPE.md del repo.')}</small>
+          )}
+          <small>{t('Cuotas y tienda se pagan con Stripe Checkout; el estado pagado solo lo confirma el webhook firmado.', 'Quotes i botiga es paguen amb Stripe Checkout; l’estat pagat només el confirma el webhook signat.')}</small>
+        </div>
+      )}
 
       {can(me.role, 'manage_settings') && (
         <div className="card"><h3>{t('Cuotas de socio (Soci 1–4)', 'Quotes de soci (Soci 1–4)')}</h3>

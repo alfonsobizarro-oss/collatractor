@@ -44,8 +44,9 @@ administración).
   school técnica 10 €, Sudadera old school naranja 25 €, Pañuelo 6 €,
   Cuelgavaso 1,50 €, Vaso 1,50 €), tallas, stock opcional (reserva al
   pedir, devolución al cancelar), carrito y pedidos `pending_payment`.
-  Arquitectura preparada para Stripe/Bizum (`lib/payments.ts`,
-  `payment_provider`/`payment_ref`) sin cobrar ni pedir claves todavía.
+  **Stripe Checkout** para cuotas y tienda: sesión en servidor
+  (`payment.checkout`), webhook firmado `colla-stripe-webhook`, libro
+  `ct_payments`. Sin secrets en Supabase no se cobra nada (docs/STRIPE.md).
 - **Galería**: 89 fotos públicas de lacolladeltractor.com/galeria
   descargadas a `public/galeria/` (máx. 1200 px, JPEG q80, ~13 MB),
   agrupadas por fecha del nombre de archivo (17/20/22 octubre 2025) con
@@ -104,11 +105,9 @@ Pasos:
    administración inicial» (con el código de un solo uso si se usó esa vía;
    si se configuró su email, sin código). Desde ahí aprueba altas, marca
    cuotas pagadas y asigna roles.
-4. **Pagos** (fase posterior): crear cuenta Stripe y/o Bizum empresas,
-   guardar claves como secrets de la Edge Function, crear sesión de pago al
-   crear el pedido y marcar `paid` solo desde webhook verificado. Hasta
-   entonces los pedidos quedan `pending_payment` y administración confirma
-   el pago manualmente.
+4. **Pagos Stripe**: conectar la cuenta Stripe existente siguiendo
+   `docs/STRIPE.md` (secrets en Supabase + webhook). Hasta entonces no se
+   cobra nada y administración confirma pagos manualmente.
 
 ## Estructura
 
@@ -134,5 +133,5 @@ tests/          node --test sobre domain.ts
   (defecto 4 + 2 alcohol, editable).
 - Fechas reales de fiestas para el calendario; email/teléfono de contacto
   reales (la web muestra un correo de ejemplo).
-- Pagos Stripe/Bizum cuando haya claves; subida de fotos a Storage;
+- Conectar claves Stripe (docs/STRIPE.md); subida de fotos a Storage;
   notificaciones push.

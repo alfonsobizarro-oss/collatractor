@@ -109,3 +109,42 @@ test('primer superadmin: email o código de un solo uso, solo si no existe ningu
   assert.equal(await canClaimSuperadmin({ existingSuperadmins: 1, email: 'alfonso@ejemplo.cat', superadminEmail: 'alfonso@ejemplo.cat' }), false);
   assert.equal(await canClaimSuperadmin({ existingSuperadmins: 1, email: 'x@y.cat', setupCode: 'codigo-secreto', setupCodeSha256: hash }), false);
 });
+
+import { stripeForm, checkoutSessionParams, verifyStripeSignature, decideStripeEvent } from '../supabase/functions/_shared/stripe.ts';
+
+test('Stripe: parámetros Checkout con precios servidor y metadata', () => {
+  const params = checkoutSessionParams({
+    paymentId: 'pay-1', kind: 'quota', userId: 'u1', email: 'a@b.cat',
+    lines: [{ name: 'Cuota 2026', amountCents: 2000, quantity: 1 }],
+    appUrl: 'https://app.lacolladeltractor.com/', locale: 'ca', tier: 'soci2', quotaYear: 2026,
+  });
+  assert.equal(params.mode, 'payment');
+  assert.equal(params.client_reference_id, 'pay-1');
+  assert.equal(params.locale, 'ca');
+  assert.match(params.success_url, /pago=ok&payment_id=pay-1/);
+  const form = stripeForm(params);
+  assert.match(form, /line_items%5B0%5D%5Bprice_data%5D%5Bunit_amount%5D=2000/);
+  assert.match(form, /metadata%5Bcolla_tier%5D=soci2/);
+  assert.ok(!form.includes('payment_method_types')); // métodos de la cuenta
+});
+
+test('Stripe: firma webhook válida, caducada y alterada', async () => {
+  const secret = 'whsec_test'; const body = '{"id":"evt_1"}'; const t = 1700000000;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key,
+    new TextEncoder().encode(`${t}.${body}`)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  assert.equal(await verifyStripeSignature(body, `t=${t},v1=${sig}`, secret, t + 60), true);
+  assert.equal(await verifyStripeSignature(body, `t=${t},v1=${sig}`, secret, t + 3600), false);
+  assert.equal(await verifyStripeSignature(body + 'x', `t=${t},v1=${sig}`, secret, t), false);
+  assert.equal(await verifyStripeSignature(body, null, secret, t), false);
+});
+
+test('Stripe: solo eventos pagados marcan paid', () => {
+  const base = { data: { object: { id: 'cs_1', client_reference_id: 'pay-1', payment_intent: 'pi_1', metadata: {} } } };
+  assert.equal(decideStripeEvent({ type: 'checkout.session.completed', ...base, data: { object: { ...base.data.object, payment_status: 'paid' } } }).status, 'paid');
+  assert.equal(decideStripeEvent({ type: 'checkout.session.completed', ...base, data: { object: { ...base.data.object, payment_status: 'unpaid' } } }).status, null);
+  assert.equal(decideStripeEvent({ type: 'checkout.session.expired', ...base }).status, 'expired');
+  assert.equal(decideStripeEvent({ type: 'checkout.session.async_payment_failed', ...base }).status, 'failed');
+  assert.equal(decideStripeEvent({ type: 'payment_intent.created', ...base }).status, null);
+});

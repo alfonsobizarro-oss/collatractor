@@ -8,12 +8,17 @@
 //   COLLA_QR_SECRET            secreto HMAC para firmar los QR del carnet
 //   COLLA_SUPERADMIN_EMAIL     email que puede reclamar el primer superadmin
 //   COLLA_SETUP_CODE_SHA256    alternativa: SHA-256 de un código de un solo uso
+//   STRIPE_SECRET_KEY          clave secreta Stripe (sk_live_/sk_test_)
+//   STRIPE_WEBHOOK_SECRET      solo lo usa colla-stripe-webhook
+//   COLLA_APP_URL              base pública (defecto app.lacolladeltractor.com)
 import { createClient } from 'npm:@supabase/supabase-js@2.116.0';
 import {
   can, canAssignRole, canClaimSuperadmin, canChooseTier, decidePack, decideScan, priceCart, signQrToken,
   verifyQrToken, validQuotaPrices, TIERS,
   type Role, type Tier, type ScanKind,
 } from '../_shared/domain.ts';
+import { checkoutSessionParams, stripeForm, type CheckoutLine } from '../_shared/stripe.ts';
+import { applyPaymentStatus } from '../_shared/payments-db.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false, autoRefreshToken: false },
@@ -41,13 +46,14 @@ async function audit(actorId: string, action: string, detail: Record<string, unk
 
 async function loadState(me: Profile) {
   const staff = can(me.role, 'view_scans');
-  const [settings, parties, products, gallery, myRegs, myOrders] = await Promise.all([
+  const [settings, parties, products, gallery, myRegs, myOrders, myPayments] = await Promise.all([
     db.from('ct_settings').select('*'),
     db.from('ct_parties').select('*').order('starts_at', { ascending: true }),
     db.from('ct_products').select('*').order('sort'),
     db.from('ct_gallery').select('*').eq('active', true).order('sort'),
     db.from('ct_party_registrations').select('*').eq('user_id', me.id),
     db.from('ct_orders').select('*, items:ct_order_items(*)').eq('user_id', me.id).order('created_at', { ascending: false }),
+    db.from('ct_payments').select('*').eq('user_id', me.id).order('created_at', { ascending: false }).limit(50),
   ]);
   const { dni: _dni, ...meSafe } = me; // DNI: solo admin/superadmin en el listado
   const state: Record<string, unknown> = {
@@ -55,6 +61,13 @@ async function loadState(me: Profile) {
     parties: (parties.data || []).filter((p) => staff || p.active),
     products: (products.data || []).filter((p) => staff || p.active),
     gallery: gallery.data || [], myRegistrations: myRegs.data || [], myOrders: myOrders.data || [],
+    myPayments: myPayments.data || [],
+    // Solo si está conectado; nunca claves ni secretos.
+    paymentConfig: {
+      stripe: Boolean(Deno.env.get('STRIPE_SECRET_KEY')),
+      stripeWebhook: Boolean(Deno.env.get('STRIPE_WEBHOOK_SECRET')),
+      appUrl: Deno.env.get('COLLA_APP_URL') || 'https://app.lacolladeltractor.com',
+    },
   };
   const extraTables: Record<string, any> = {
     program: db.from('ct_program_items').select('*').order('starts_at'),
@@ -95,6 +108,44 @@ async function loadState(me: Profile) {
     state.scans = scans.data || [];
   }
   return state;
+}
+
+
+// --- Stripe Checkout -------------------------------------------------------
+// Crea la sesión en servidor con precios del servidor. Sin STRIPE_SECRET_KEY
+// responde 503 claro y no crea ningún pago ni cobra nada.
+async function createStripeCheckout(profile: Profile, payment: any, lines: CheckoutLine[], lang: string) {
+  const secret = Deno.env.get('STRIPE_SECRET_KEY');
+  if (!secret) throw Object.assign(new Error('Stripe aún no está conectado. Administración debe añadir STRIPE_SECRET_KEY en Supabase (Edge Functions → Secrets).'), { status: 503 });
+  const params = checkoutSessionParams({
+    paymentId: payment.id, kind: payment.kind, userId: profile.id, email: profile.email,
+    lines, appUrl: Deno.env.get('COLLA_APP_URL') || 'https://app.lacolladeltractor.com',
+    locale: lang, orderId: payment.order_id || undefined,
+    tier: payment.tier || undefined, quotaYear: payment.quota_year || undefined,
+  });
+  const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Idempotency-Key': `colla-payment-${payment.id}`,
+    },
+    body: stripeForm(params),
+  });
+  const session: any = await res.json().catch(() => ({}));
+  if (!res.ok || !session.id || !session.url) {
+    console.error('stripe checkout failed', res.status, session?.error?.code || 'unknown');
+    throw Object.assign(new Error('Stripe no pudo crear el pago. Vuelve a intentarlo.'), { status: 502 });
+  }
+  await db.from('ct_payments').update({
+    stripe_checkout_session_id: session.id, checkout_url: session.url,
+    updated_at: new Date().toISOString(),
+  }).eq('id', payment.id);
+  if (payment.kind === 'order' && payment.order_id) {
+    await db.from('ct_orders').update({ payment_provider: 'stripe', payment_ref: session.id })
+      .eq('id', payment.order_id);
+  }
+  return session.url as string;
 }
 
 Deno.serve(async (req: Request) => {
@@ -216,10 +267,94 @@ Deno.serve(async (req: Request) => {
           const product = (products || []).find((p) => p.id === line.productId);
           if (product && product.stock !== null) await db.from('ct_products').update({ stock: Math.max(0, product.stock - line.qty) }).eq('id', product.id);
         }
-        // TODO pagos: aquí se creará la sesión Stripe Checkout / solicitud
-        // Bizum cuando haya claves; el pedido queda pending_payment y solo
-        // pasa a paid por webhook verificado o confirmación manual admin.
+        // El pedido nace pending_payment; el cliente pide después
+        // payment.checkout (Stripe) o queda para pago manual en admin.
         return json({ orderId: order.id, state: await loadState(profile) });
+      }
+
+      case 'payment.checkout': {
+        if (!Deno.env.get('STRIPE_SECRET_KEY')) {
+          return fail('Stripe aún no está conectado. Administración debe añadir STRIPE_SECRET_KEY en Supabase (Edge Functions → Secrets).', 503);
+        }
+        const kind = str(body.kind, 20);
+        const lang = body.lang === 'ca' ? 'ca' : 'es';
+        let payment: any; let lines: CheckoutLine[];
+        if (kind === 'quota') {
+          const year = new Date().getFullYear();
+          if (profile.quota_status === 'paid' && profile.quota_year === year) return fail('Tu cuota de este año ya está pagada.');
+          if (!canChooseTier(profile.quota_tier, profile.birth_date, profile.adult_confirmed)) {
+            return fail('La cuota con alcohol requiere ser mayor de 18 años y confirmarlo en tu carnet.');
+          }
+          const { data: setting } = await db.from('ct_settings').select('value').eq('key', 'default_quotas').maybeSingle();
+          const amount = Number(setting?.value?.[profile.quota_tier]);
+          if (!Number.isInteger(amount) || amount <= 0) return fail('Precio de cuota no válido. Contacta con administración.');
+          // Reutiliza un intento pendiente reciente de la misma cuota/año.
+          const { data: existing } = await db.from('ct_payments').select('*')
+            .eq('user_id', profile.id).eq('kind', 'quota').eq('tier', profile.quota_tier)
+            .eq('quota_year', year).eq('status', 'pending').eq('amount_cents', amount)
+            .order('created_at', { ascending: false }).limit(1).maybeSingle();
+          if (existing?.checkout_url) return json({ checkoutUrl: existing.checkout_url, paymentId: existing.id });
+          const inserted = existing || (await db.from('ct_payments').insert({
+            user_id: profile.id, kind: 'quota', tier: profile.quota_tier, quota_year: year,
+            amount_cents: amount,
+          }).select('*').single()).data;
+          if (!inserted) return fail('No se pudo crear el pago.', 503);
+          payment = inserted;
+          lines = [{ name: `Cuota La Colla del Tractor ${year}`, amountCents: amount, quantity: 1,
+            description: profile.quota_tier.toUpperCase() }];
+        } else if (kind === 'order') {
+          const { data: order } = await db.from('ct_orders')
+            .select('*, items:ct_order_items(*)').eq('id', str(body.orderId, 60))
+            .eq('user_id', profile.id).maybeSingle();
+          if (!order) return fail('Pedido no encontrado.', 404);
+          if (order.status !== 'pending_payment') return fail('Este pedido ya no está pendiente de pago.');
+          if (!Number.isInteger(order.total_cents) || order.total_cents <= 0) return fail('Importe del pedido no válido.');
+          const { data: existing } = await db.from('ct_payments').select('*')
+            .eq('user_id', profile.id).eq('kind', 'order').eq('order_id', order.id)
+            .eq('status', 'pending').eq('amount_cents', order.total_cents)
+            .order('created_at', { ascending: false }).limit(1).maybeSingle();
+          if (existing?.checkout_url) return json({ checkoutUrl: existing.checkout_url, paymentId: existing.id });
+          const inserted = existing || (await db.from('ct_payments').insert({
+            user_id: profile.id, kind: 'order', order_id: order.id, amount_cents: order.total_cents,
+          }).select('*').single()).data;
+          if (!inserted) return fail('No se pudo crear el pago.', 503);
+          payment = inserted;
+          lines = (order.items || []).map((i: any) => ({
+            name: i.size ? `${i.name} (${i.size})` : i.name,
+            amountCents: i.unit_cents, quantity: i.qty,
+          }));
+          if (!lines.length) lines = [{ name: 'Pedido Merchan La Colla del Tractor', amountCents: order.total_cents, quantity: 1 }];
+        } else return fail('Tipo de pago no válido.');
+        const checkoutUrl = await createStripeCheckout(profile, payment, lines, lang);
+        return json({ checkoutUrl, paymentId: payment.id });
+      }
+
+      case 'payment.confirm': {
+        // Al volver de Stripe se verifica contra la API de Stripe en
+        // servidor; success_url por sí sola nunca marca pagado.
+        const { data: payment } = await db.from('ct_payments').select('*')
+          .eq('id', str(body.paymentId, 60)).eq('user_id', profile.id).maybeSingle();
+        if (!payment) return fail('Pago no encontrado.', 404);
+        if (payment.status === 'paid') return json({ paymentStatus: 'paid', state: await loadState(profile) });
+        const secret = Deno.env.get('STRIPE_SECRET_KEY');
+        if (!secret || !payment.stripe_checkout_session_id) {
+          return json({ paymentStatus: payment.status, state: await loadState(profile) });
+        }
+        const res = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(payment.stripe_checkout_session_id)}`, {
+          headers: { Authorization: `Bearer ${secret}` },
+        });
+        const session: any = await res.json().catch(() => ({}));
+        if (res.ok && session.payment_status === 'paid'
+          && session.client_reference_id === payment.id
+          && session.amount_total === payment.amount_cents) {
+          await applyPaymentStatus(db, payment, 'paid', {
+            sessionId: session.id,
+            paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
+          });
+          const { data: fresh } = await db.from('ct_profiles').select('*').eq('id', profile.id).single();
+          return json({ paymentStatus: 'paid', state: await loadState(fresh as Profile) });
+        }
+        return json({ paymentStatus: payment.status, state: await loadState(profile) });
       }
 
       case 'scan': {
