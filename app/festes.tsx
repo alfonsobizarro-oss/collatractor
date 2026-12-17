@@ -20,17 +20,10 @@ export function Announcements({state,lang}:{state:AppState,lang:Lang}){
  },[list]);
  const markRead=async()=>{ try{ localStorage.setItem('colla-avisos-vistos',JSON.stringify(list.map((a:any)=>a.id))); }catch{}
    setUnread(0); await setBadge(0); setMsg(t('Avisos marcados como leídos: número del icono quitado.','Avisos marcats com a llegits: número de la icona tret.')); };
- const activate=async()=>{ if(!('Notification' in window)){ setMsg(t('Este navegador no admite avisos. Instala la app en la pantalla de inicio.','Aquest navegador no admet avisos. Instal·la l’app a la pantalla d’inici.')); return; }
-   const p=await Notification.requestPermission();
-   if(p==='granted'){ await setBadge(unread||1); setMsg(t('Avisos activados. Mira el icono de la app: debe salir el número de avisos sin leer. Al marcarlos leídos se quita.','Avisos activats. Mira la icona de l’app: hi ha de sortir el número d’avisos sense llegir. En marcar-los llegits es treu.')); }
-   else setMsg(t('Permiso no concedido: actívalo en los ajustes del móvil para esta app.','Permís no concedit: activa’l als ajustos del mòbil per a aquesta app.')); };
  return <div className="card"><h3>📣 {t('Avisos','Avisos')}{unread>0&&<> <span className="badge">{unread} {t('sin leer','sense llegir')}</span></>}</h3>
  {list.length===0&&<p className="muted">{t('Sin avisos todavía.','Sense avisos encara.')}</p>}
  {list.slice(0,5).map((a:any)=><p key={a.id}><strong>{a.title}</strong>{a.body&&<><br/>{a.body}</>}<br/><small className="muted">{dt(a.created_at,lang)}</small></p>)}
  {unread>0&&<button className="big secondary" onClick={markRead}>{t('Marcar avisos como leídos','Marca els avisos com a llegits')}</button>}
- <div style={{textAlign:'right',marginTop:8}}>
- <button onClick={activate} style={{background:'none',border:0,padding:'4px 2px',color:'var(--muted)',fontSize:12,textDecoration:'underline',cursor:'pointer'}}>{t('Activar avisos','Activa avisos')}</button>
- </div>
  {msg&&<p role="status" style={{fontSize:13}}>{msg}</p>}</div>;
 }
 

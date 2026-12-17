@@ -3,7 +3,7 @@
  * NUNCA se cachean respuestas de la API ni datos de usuarios.
  * Navegación network-first con página offline inline ES/CA sin datos. */
 'use strict';
-var CACHE = 'colla-shell-v5';
+var CACHE = 'colla-shell-v6';
 var SHELL = ['/manifest.webmanifest', '/icon.svg'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));

@@ -105,7 +105,6 @@ export default function Workspace({ state, api, lang, onSignOut }: {
       {notice && <div className="notice" role="status">{notice}</div>}
       {tab === 'inici' && (
         <section>
-          <Announcements state={current} lang={lang} />
           <div className="home-hero">
             <img className="home-logo" src={logoOficial} alt={appName} />
             <img className="home-mascota" src={mascotaOficial} alt={t('Mascota de la colla', 'Mascota de la colla')} />
@@ -137,7 +136,7 @@ export default function Workspace({ state, api, lang, onSignOut }: {
         </section>
       )}
       {tab === 'carnet' && <Carnet state={current} run={run} lang={lang} appName={appName} />}
-      {tab === 'festes' && <><Parties state={current} run={run} lang={lang} /><ProgramAndShifts state={current} run={run} lang={lang} /></>}
+      {tab === 'festes' && <><Announcements state={current} lang={lang} /><Parties state={current} run={run} lang={lang} /><ProgramAndShifts state={current} run={run} lang={lang} /></>}
       {tab === 'competicio' && <Competition state={current} run={run} lang={lang} />}
       {tab === 'imatge' && <Branding lang={lang} />}
       {tab === 'botiga' && <Shop state={current} run={run} lang={lang} />}
