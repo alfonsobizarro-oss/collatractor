@@ -1,0 +1,6 @@
+# La Colla del Tractor — configuración mínima para despliegue GitHub.
+# colla-api valida ella misma la sesión Bearer con Supabase Auth y responde
+# al OPTIONS CORS, así que la verificación JWT de plataforma va desactivada
+# solo para esta función.
+[functions.colla-api]
+verify_jwt = false

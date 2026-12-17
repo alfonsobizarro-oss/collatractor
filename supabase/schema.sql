@@ -1,3 +1,6 @@
+-- Idempotente: esta migración ya se aplicó a mano en Colla-Tractores antes
+-- de conectar el despliegue GitHub de Supabase; reejecutarla no debe fallar
+-- ni duplicar datos semilla.
 -- La Colla del Tractor — esquema inicial (proyecto Supabase PROPIO, separado
 -- de cualquier otro). Patrón server-only como Staff Taximés: RLS activado en
 -- todas las tablas y sin permisos para anon/authenticated; el navegador nunca
@@ -9,7 +12,7 @@
 create extension if not exists pgcrypto;
 
 -- Perfiles: 1 fila por usuario de Supabase Auth.
-create table public.ct_profiles (
+create table if not exists public.ct_profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text not null,
   name text not null default '',
@@ -31,7 +34,7 @@ create table public.ct_profiles (
 );
 
 -- Ajustes editables en administración (nombre, cuotas por defecto, contacto…).
-create table public.ct_settings (
+create table if not exists public.ct_settings (
   key text primary key,
   value jsonb not null
 );
@@ -46,7 +49,7 @@ on conflict (key) do nothing;
 
 -- Calendario de fiestas editable (la web actual no publica fechas).
 -- Bebidas/alcohol incluidos por fiesta según cuota del socio.
-create table public.ct_parties (
+create table if not exists public.ct_parties (
   id uuid primary key default gen_random_uuid(),
   title text not null,
   description text not null default '',
@@ -61,7 +64,7 @@ create table public.ct_parties (
 );
 
 -- Inscripción de un usuario a una fiesta con su cuota elegida.
-create table public.ct_party_registrations (
+create table if not exists public.ct_party_registrations (
   id uuid primary key default gen_random_uuid(),
   party_id uuid not null references public.ct_parties(id) on delete cascade,
   user_id uuid not null references public.ct_profiles(id) on delete cascade,
@@ -73,7 +76,7 @@ create table public.ct_party_registrations (
 );
 
 -- Registro de escaneos en puerta (auditoría completa, también los rechazados).
-create table public.ct_scans (
+create table if not exists public.ct_scans (
   id uuid primary key default gen_random_uuid(),
   party_id uuid not null references public.ct_parties(id) on delete cascade,
   user_id uuid references public.ct_profiles(id) on delete set null,
@@ -85,17 +88,17 @@ create table public.ct_scans (
 );
 -- Anti-reutilización reforzada en base de datos: un solo acceso válido por
 -- usuario y fiesta, aunque dos móviles escaneen a la vez.
-create unique index ct_scans_one_entry_idx
+create unique index if not exists ct_scans_one_entry_idx
   on public.ct_scans(party_id, user_id)
   where kind = 'entry' and result = 'ok';
 -- Pack merch sin duplicados: una entrega válida por socio y temporada.
-create unique index ct_scans_one_pack_idx
+create unique index if not exists ct_scans_one_pack_idx
   on public.ct_scans(user_id, season)
   where kind = 'pack' and result = 'ok';
-create index ct_scans_party_idx on public.ct_scans(party_id, created_at desc);
+create index if not exists ct_scans_party_idx on public.ct_scans(party_id, created_at desc);
 
 -- Tienda de merchandising (Merchan). is_example marca artículos de ejemplo.
-create table public.ct_products (
+create table if not exists public.ct_products (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   description text not null default '',
@@ -111,7 +114,7 @@ create table public.ct_products (
 
 -- Pedidos: nacen en pending_payment. Arquitectura preparada para Stripe/Bizum
 -- (payment_provider/payment_ref) sin cobrar todavía.
-create table public.ct_orders (
+create table if not exists public.ct_orders (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.ct_profiles(id) on delete cascade,
   status text not null default 'pending_payment'
@@ -122,7 +125,7 @@ create table public.ct_orders (
   note text not null default '',
   created_at timestamptz not null default now()
 );
-create table public.ct_order_items (
+create table if not exists public.ct_order_items (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.ct_orders(id) on delete cascade,
   product_id uuid references public.ct_products(id) on delete set null,
@@ -131,10 +134,10 @@ create table public.ct_order_items (
   qty integer not null check (qty between 1 and 20),
   unit_cents integer not null check (unit_cents >= 0)
 );
-create index ct_orders_user_idx on public.ct_orders(user_id, created_at desc);
+create index if not exists ct_orders_user_idx on public.ct_orders(user_id, created_at desc);
 
 -- Galería (fotos enlazadas; subida de archivos = fase posterior con Storage).
-create table public.ct_gallery (
+create table if not exists public.ct_gallery (
   id uuid primary key default gen_random_uuid(),
   title text not null default '',
   image_url text not null,
@@ -144,7 +147,7 @@ create table public.ct_gallery (
 );
 
 -- Auditoría de acciones de administración.
-create table public.ct_audit (
+create table if not exists public.ct_audit (
   id bigint generated always as identity primary key,
   actor_id uuid references public.ct_profiles(id) on delete set null,
   action text not null,
@@ -175,13 +178,18 @@ grant all on public.ct_profiles, public.ct_settings, public.ct_parties,
 
 -- Catálogo real de la tienda Merchan actual (precios verificados 2026-12-17).
 -- Tallas/stock editables en administración; stock null = sin control.
-insert into public.ct_products(name, description, price_cents, sizes, stock, is_example, sort) values
-  ('Camiseta 2026 tractopiedra', 'Camiseta técnica logo 2026 (la del pack Soci 2/4).', 1100, '{S,M,L,XL}', null, false, 1),
-  ('Camiseta algodón colla', '', 1100, '{S,M,L,XL}', null, false, 2),
-  ('Camiseta Junior old school', '', 800, '{S,M,L}', null, false, 3),
-  ('Camiseta old school técnica', '', 1000, '{S,M,L,XL}', null, false, 4),
-  ('Sudadera old school naranja', '', 2500, '{S,M,L,XL}', null, false, 5),
-  ('Pañuelo', '', 600, '{}', null, false, 6),
-  ('Cuelgavaso', 'Incluido en el pack Soci 2/4.', 150, '{}', null, false, 7),
-  ('Vaso', 'Incluido en el pack Soci 2/4.', 150, '{}', null, false, 8)
-on conflict do nothing;
+insert into public.ct_products(name, description, price_cents, sizes, stock, is_example, sort)
+select v.name, v.description, v.price_cents, v.sizes, v.stock, v.is_example, v.sort
+from (values
+  ('Camiseta 2026 tractopiedra', 'Camiseta técnica logo 2026 (la del pack Soci 2/4).', 1100, '{S,M,L,XL}'::text[], null::integer, false, 1),
+  ('Camiseta algodón colla', '', 1100, '{S,M,L,XL}'::text[], null::integer, false, 2),
+  ('Camiseta Junior old school', '', 800, '{S,M,L}'::text[], null::integer, false, 3),
+  ('Camiseta old school técnica', '', 1000, '{S,M,L,XL}'::text[], null::integer, false, 4),
+  ('Sudadera old school naranja', '', 2500, '{S,M,L,XL}'::text[], null::integer, false, 5),
+  ('Pañuelo', '', 600, '{}'::text[], null::integer, false, 6),
+  ('Cuelgavaso', 'Incluido en el pack Soci 2/4.', 150, '{}'::text[], null::integer, false, 7),
+  ('Vaso', 'Incluido en el pack Soci 2/4.', 150, '{}'::text[], null::integer, false, 8)
+) as v(name, description, price_cents, sizes, stock, is_example, sort)
+where not exists (
+  select 1 from public.ct_products existing where existing.name = v.name
+);
