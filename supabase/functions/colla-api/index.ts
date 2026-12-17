@@ -56,6 +56,26 @@ async function loadState(me: Profile) {
     products: (products.data || []).filter((p) => staff || p.active),
     gallery: gallery.data || [], myRegistrations: myRegs.data || [], myOrders: myOrders.data || [],
   };
+  const extraTables: Record<string, any> = {
+    program: db.from('ct_program_items').select('*').order('starts_at'),
+    collas: db.from('ct_collas').select('*').order('sort'),
+    events: db.from('ct_events').select('*').order('starts_at'),
+    results: db.from('ct_results').select('*'),
+    bets: db.from('ct_bets').select('event_id,colla_id,user_id'),
+    shifts: db.from('ct_shifts').select('*').order('starts_at'),
+    shiftSignups: db.from('ct_shift_signups').select('shift_id,user_id'),
+    photos: db.from('ct_photos').select('*').order('created_at',{ascending:false}).limit(300),
+    announcements: db.from('ct_announcements').select('*').order('created_at',{ascending:false}).limit(50),
+    trophies: db.from('ct_trophies').select('*').order('year',{ascending:false}),
+  };
+  for (const [key, query] of Object.entries(extraTables)) {
+    const { data } = await query; // si la migración aún no llegó, lista vacía
+    let rows = data || [];
+    if (!staff && ['program','events','shifts','announcements'].includes(key)) rows = rows.filter((r:any)=>r.active!==false);
+    if (!staff && key==='photos') rows = rows.filter((r:any)=>r.status==='approved' || r.user_id===me.id);
+    state[key]=rows;
+  }
+  state.myBets=(state.bets as any[]).filter((b:any)=>b.user_id===me.id);
   if (staff) {
     const [users, regs, orders, scans] = await Promise.all([
       db.from('ct_profiles').select('*').order('created_at'),
@@ -180,7 +200,7 @@ Deno.serve(async (req: Request) => {
         const provider = ['manual', 'stripe', 'bizum'].includes(body.paymentProvider) ? body.paymentProvider : 'manual';
         const { data: order, error } = await db.from('ct_orders').insert({
           user_id: profile.id, status: 'pending_payment', total_cents: priced.totalCents,
-          payment_provider: provider, note: str(body.note, 300),
+          payment_provider: provider, note: str(body.note, 300), pickup: ['fiesta','contactar'].includes(body.pickup)?body.pickup:'fiesta',
         }).select('*').single();
         if (error) throw error;
         const { error: itemsError } = await db.from('ct_order_items').insert(priced.lines.map((l) => ({
@@ -243,6 +263,54 @@ Deno.serve(async (req: Request) => {
         return json({ scan: { ...decision, guest: { name: guest.name, member_no: guest.member_no, tier: guestTier, shirt_size: guest.shirt_size } } });
       }
 
+      case 'bet.set': {
+        const { error } = await db.from('ct_bets').upsert({event_id:str(body.eventId,60),colla_id:str(body.collaId,60),user_id:profile.id},{onConflict:'event_id,user_id'});
+        if(error) throw error; break;
+      }
+      case 'shift.signup': {
+        const { data: shift } = await db.from('ct_shifts').select('*').eq('id',str(body.shiftId,60)).eq('active',true).maybeSingle();
+        if(!shift) return fail('Turno no encontrado.',404);
+        const { count } = await db.from('ct_shift_signups').select('id',{count:'exact',head:true}).eq('shift_id',shift.id);
+        const { data: mine } = await db.from('ct_shift_signups').select('id').eq('shift_id',shift.id).eq('user_id',profile.id).maybeSingle();
+        if(!mine && (count||0)>=shift.slots) return fail('Turno completo.');
+        const { error } = await db.from('ct_shift_signups').upsert({shift_id:shift.id,user_id:profile.id},{onConflict:'shift_id,user_id'});
+        if(error) throw error; break;
+      }
+      case 'shift.cancel':
+        await db.from('ct_shift_signups').delete().eq('shift_id',str(body.shiftId,60)).eq('user_id',profile.id); break;
+      case 'photo.submit': {
+        const url=str(body.image_url,2000000);
+        if(!/^(https:\/\/|data:image\/(jpeg|png|webp);base64,)/.test(url)) return fail('Foto no válida.');
+        const { error } = await db.from('ct_photos').insert({user_id:profile.id,title:str(body.title,160),year:int(body.year,2009,2100)??new Date().getFullYear(),image_url:url,status:'pending'});
+        if(error) throw error; break;
+      }
+      case 'admin.record': {
+        need('manage_parties');
+        const tables: Record<string,[string,string[]]> = {
+          program:['ct_program_items',['party_id','title','description','starts_at','place','map_url','sort','active']],
+          collas:['ct_collas',['name','color','sort','active']],
+          events:['ct_events',['party_id','title','description','starts_at','place','status','sort','active']],
+          results:['ct_results',['event_id','colla_id','points','position','note']],
+          shifts:['ct_shifts',['party_id','title','area','starts_at','ends_at','slots','active']],
+          announcements:['ct_announcements',['title','body','active']],
+          trophies:['ct_trophies',['year','title','description','position']],
+          photos:['ct_photos',['title','year','status']],
+        };
+        const spec=tables[str(body.table,30)]; if(!spec) return fail('Apartado no válido.');
+        const [table,fields]=spec; const r=body.row||{};
+        if(r.id && r.remove){ const {error}=await db.from(table).delete().eq('id',str(r.id,60)); if(error) throw error; break; }
+        const row:Record<string,unknown>={};
+        for(const f of fields){ if(r[f]===undefined) continue;
+          if(['sort','points','position','slots','year'].includes(f)) row[f]=r[f]===''||r[f]===null?null:int(r[f],-100000,100000);
+          else if(f==='active') row[f]=r[f]!==false;
+          else if(f.endsWith('_id')) row[f]=r[f]?str(r[f],60):null;
+          else row[f]=str(r[f],f==='body'||f==='description'?2000:500);
+        }
+        if(table==='ct_announcements' && !r.id) row.created_by=profile.id;
+        const q=r.id?db.from(table).update(row).eq('id',str(r.id,60)):db.from(table).insert(row);
+        const {error}=await q; if(error) throw error;
+        await audit(profile.id,'admin.record',{table}); break;
+      }
       // --- Administración -------------------------------------------------
       case 'admin.user': {
         need('manage_users');
@@ -290,7 +358,7 @@ Deno.serve(async (req: Request) => {
           title: str(p.title, 120), description: str(p.description, 1000), starts_at: p.starts_at,
           place: str(p.place, 200), extra_price_cents: extra,
           drinks_included: int(p.drinks_included, 0, 50) ?? 0, alcohol_included: int(p.alcohol_included, 0, 50) ?? 0,
-          active: p.active !== false,
+          active: p.active !== false, map_url: str(p.map_url,500), zone: str(p.zone,300),
         };
         if (p.id) await db.from('ct_parties').update(row).eq('id', str(p.id, 60));
         else await db.from('ct_parties').insert({ ...row, created_by: profile.id });

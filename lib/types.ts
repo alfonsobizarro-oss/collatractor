@@ -8,7 +8,7 @@ export interface Profile {
 }
 export interface Party {
   id: string; title: string; description: string; starts_at: string; place: string;
-  extra_price_cents: number;
+  extra_price_cents: number; map_url?: string; zone?: string;
   drinks_included: number; alcohol_included: number; active: boolean;
 }
 export interface Registration {
@@ -22,7 +22,7 @@ export interface Product {
 export interface OrderItem { id: string; name: string; size: string; qty: number; unit_cents: number }
 export interface Order {
   id: string; user_id: string; status: OrderStatus; total_cents: number;
-  payment_provider: string; payment_ref: string; note: string; created_at: string; items: OrderItem[];
+  payment_provider: string; payment_ref: string; note: string; pickup?: string; created_at: string; items: OrderItem[];
 }
 export interface Scan {
   id: string; party_id: string; user_id: string | null; scanned_by: string | null;
@@ -35,4 +35,6 @@ export interface AppState {
   parties: Party[]; products: Product[]; gallery: GalleryItem[];
   myRegistrations: Registration[]; myOrders: Order[];
   users?: Profile[]; registrations?: Registration[]; orders?: Order[]; scans?: Scan[];
+  program?: any[]; collas?: any[]; events?: any[]; results?: any[]; bets?: any[]; myBets?: any[];
+  shifts?: any[]; shiftSignups?: any[]; photos?: any[]; announcements?: any[]; trophies?: any[];
 }

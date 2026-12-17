@@ -4,9 +4,10 @@ import QRCode from 'qrcode';
 import { can, formatEuros, TIERS, TIER_INFO, tierHasAlcohol, tierHasPack, type Tier, type ScanKind } from '@/lib/domain';
 import galleryData from '@/lib/gallery-data.json';
 import type { AppState, Party, Product } from '@/lib/types';
+import { Announcements, ProgramAndShifts, Competition, Branding, PhotoSubmit, AdminRecords, History } from './festes';
 
 export type Lang = 'es' | 'ca';
-type Tab = 'inici' | 'carnet' | 'festes' | 'botiga' | 'galeria' | 'contacte' | 'porta' | 'admin';
+type Tab = 'inici' | 'carnet' | 'festes' | 'competicio' | 'botiga' | 'galeria' | 'imatge' | 'contacte' | 'porta' | 'admin';
 type Api = (body: Record<string, unknown>) => Promise<any>;
 
 const ROLE_LABEL: Record<string, [string, string]> = {
@@ -68,7 +69,7 @@ export default function Workspace({ state, api, lang, onSignOut }: {
   const appName = current.settings?.app?.name || 'La Colla del Tractor';
   const tabs: [Tab, string, string][] = [
     ['inici', 'Inicio', 'Inici'], ['carnet', 'Carnet', 'Carnet'], ['festes', 'Fiestas', 'Festes'],
-    ['botiga', 'Tienda', 'Botiga'], ['galeria', 'Galería', 'Galeria'], ['contacte', 'Contacto', 'Contacte'],
+    ['competicio', 'Competición', 'Competició'], ['botiga', 'Tienda', 'Botiga'], ['galeria', 'Galería', 'Galeria'], ['imatge', 'Imagen', 'Imatge'], ['contacte', 'Contacto', 'Contacte'],
     ...(staff ? [['porta', 'Puerta QR', 'Porta QR'], ['admin', 'Admin', 'Admin']] as [Tab, string, string][] : []),
   ];
 
@@ -78,6 +79,7 @@ export default function Workspace({ state, api, lang, onSignOut }: {
       {notice && <div className="notice" role="status">{notice}</div>}
       {tab === 'inici' && (
         <section>
+          <Announcements state={current} lang={lang} />
           <div className="hero">
             <img className="tractor" src="/tractor.png" alt={appName} />
             <h2>{t('La mejor colla de Lliçà de Vall', 'La millor colla de Lliçà de Vall')}</h2>
@@ -88,6 +90,7 @@ export default function Workspace({ state, api, lang, onSignOut }: {
             <p className="muted">{t('N.º de asociado', 'Núm. d’associat')}: {me.member_no}</p>
             <button className="big" onClick={() => setTab('carnet')}>{t('Mi carnet con QR', 'El meu carnet amb QR')}</button>
             <button className="big secondary" onClick={() => setTab('festes')}>{t('Fiestas y cuotas', 'Festes i quotes')}</button>
+            <button className="big secondary" onClick={() => setTab('competicio')}>{t('Competiciones y porra','Competicions i porra')}</button>
             <button className="big secondary" onClick={() => setTab('botiga')}>{t('Merchan · Tienda online', 'Merchan · Botiga online')}</button>
             {onSignOut && <button className="big secondary" onClick={onSignOut}>{t('Cerrar sesión', 'Tanca la sessió')}</button>}
           </div>
@@ -104,9 +107,11 @@ export default function Workspace({ state, api, lang, onSignOut }: {
         </section>
       )}
       {tab === 'carnet' && <Carnet state={current} run={run} lang={lang} appName={appName} />}
-      {tab === 'festes' && <Parties state={current} run={run} lang={lang} />}
+      {tab === 'festes' && <><Parties state={current} run={run} lang={lang} /><ProgramAndShifts state={current} run={run} lang={lang} /></>}
+      {tab === 'competicio' && <Competition state={current} run={run} lang={lang} />}
+      {tab === 'imatge' && <Branding lang={lang} />}
       {tab === 'botiga' && <Shop state={current} run={run} lang={lang} />}
-      {tab === 'galeria' && <Gallery state={current} lang={lang} />}
+      {tab === 'galeria' && <><Gallery state={current} lang={lang} /><PhotoSubmit state={current} run={run} lang={lang} staff={staff} /></>}
       {tab === 'contacte' && <Contact state={current} run={run} lang={lang} />}
       {tab === 'porta' && staff && <Door state={current} api={api} lang={lang} refresh={() => run({ type: 'state' })} />}
       {tab === 'admin' && staff && <Admin state={current} run={run} lang={lang} />}
@@ -252,7 +257,7 @@ function Gallery({ state, lang }: { state: AppState; lang: Lang }) {
 function Shop({ state, run, lang }: { state: AppState; run: any; lang: Lang }) {
   const t = (es: string, ca: string) => (lang === 'ca' ? ca : es);
   const [cart, setCart] = useState<{ productId: string; size?: string; qty: number }[]>([]);
-  const [sizes, setSizes] = useState<Record<string, string>>({});
+  const [sizes, setSizes] = useState<Record<string, string>>({}); const [pickup,setPickup]=useState('fiesta');
   const total = cart.reduce((sum, line) => {
     const p = state.products.find((x) => x.id === line.productId);
     return sum + (p ? p.price_cents * line.qty : 0);
@@ -294,10 +299,10 @@ function Shop({ state, run, lang }: { state: AppState; run: any; lang: Lang }) {
             <button className="btn" onClick={() => setCart(cart.filter((_, j) => j !== i))}>✕</button></p>;
         })}
         {cart.length > 0 && <>
-          <p className="price">{t('Total', 'Total')}: {formatEuros(total)}</p>
+          <p className="price">{t('Total', 'Total')}: {formatEuros(total)}</p><label>{t('Recogida','Recollida')}<select value={pickup} onChange={e=>setPickup(e.target.value)}><option value="fiesta">{t('Recoger en la fiesta (sin envío)','Recollir a la festa (sense enviament)')}</option><option value="contactar">{t('Contactad conmigo','Contacteu amb mi')}</option></select></label>
           <button className="big green" onClick={async () => {
-            await run({ type: 'order.create', lines: cart, paymentProvider: 'manual' },
-              t('Pedido creado, pendiente de pago. Administración te dirá cómo pagarlo (preparado para Stripe/Bizum).', 'Comanda creada, pendent de pagament. Administració et dirà com pagar-la (preparat per a Stripe/Bizum).'));
+            await run({ type: 'order.create', lines: cart, paymentProvider: 'manual', pickup },
+              t('Pedido creado, pendiente de pago. Recogida en la fiesta; administración te dirá cómo pagarlo.', 'Comanda creada, pendent de pagament. Recollida a la festa; administració et dirà com pagar-la.'));
             setCart([]);
           }}>{t('Hacer pedido (pendiente de pago)', 'Fes la comanda (pendent de pagament)')}</button>
         </>}
@@ -306,7 +311,7 @@ function Shop({ state, run, lang }: { state: AppState; run: any; lang: Lang }) {
         {state.myOrders.length === 0 && <p className="muted">{t('Sin pedidos todavía.', 'Sense comandes encara.')}</p>}
         {state.myOrders.map((o) => (
           <p key={o.id}><strong>{formatEuros(o.total_cents)}</strong> · <span className="badge">{t(...(ORDER_LABEL[o.status] || [o.status, o.status]))}</span><br />
-            <small>{o.items.map((i) => `${i.qty}× ${i.name}${i.size ? ` (${i.size})` : ''}`).join(', ')}</small></p>
+            <small>{o.items.map((i) => `${i.qty}× ${i.name}${i.size ? ` (${i.size})` : ''}`).join(', ')}{o.pickup==='fiesta'?` · ${t('recogida en fiesta','recollida a la festa')}`:''}</small></p>
         ))}
       </div>
     </section>
@@ -443,6 +448,7 @@ function Admin({ state, run, lang }: { state: AppState; run: any; lang: Lang }) 
 
   return (
     <section><h2>{t('Administración', 'Administració')}</h2>
+      <AdminRecords state={state} run={run} lang={lang} />
 
       {can(me.role, 'manage_users') && (
         <div className="card"><h3>{t('Usuarios y roles', 'Usuaris i rols')}</h3>
@@ -499,6 +505,8 @@ function Admin({ state, run, lang }: { state: AppState; run: any; lang: Lang }) 
             <label>{t('Título', 'Títol')}<input value={partyForm.title} onChange={(e) => setPartyForm({ ...partyForm, title: e.target.value })} /></label>
             <label>{t('Fecha y hora', 'Data i hora')}<input type="datetime-local" value={partyForm.starts_at} onChange={(e) => setPartyForm({ ...partyForm, starts_at: e.target.value })} /></label>
             <label>{t('Lugar', 'Lloc')}<input value={partyForm.place} onChange={(e) => setPartyForm({ ...partyForm, place: e.target.value })} /></label>
+            <label>{t('Zona de la colla', 'Zona de la colla')}<input value={partyForm.zone || ''} onChange={(e) => setPartyForm({ ...partyForm, zone: e.target.value })} /></label>
+            <label>{t('Enlace al mapa', 'Enllaç al mapa')}<input value={partyForm.map_url || ''} onChange={(e) => setPartyForm({ ...partyForm, map_url: e.target.value })} placeholder="https://maps…" /></label>
             <label>{t('Descripción', 'Descripció')}<textarea value={partyForm.description} onChange={(e) => setPartyForm({ ...partyForm, description: e.target.value })} /></label>
             <label>{t('Suplemento (€, 0 = incluido en cuota)', 'Suplement (€, 0 = inclòs en la quota)')}<input inputMode="decimal" value={euros(partyForm.extra_price_cents || 0)}
               onChange={(e) => setPartyForm({ ...partyForm, extra_price_cents: toCents(e.target.value) })} /></label>
@@ -551,7 +559,7 @@ function Admin({ state, run, lang }: { state: AppState; run: any; lang: Lang }) 
         {(state.orders || []).length === 0 && <p className="muted">—</p>}
         {(state.orders || []).map((o) => (
           <div key={o.id} style={{ borderBottom: '1px solid var(--border)', padding: '10px 0' }}>
-            <strong>{userName(o.user_id)}</strong> · {formatEuros(o.total_cents)} · {o.payment_provider}<br />
+            <strong>{userName(o.user_id)}</strong> · {formatEuros(o.total_cents)} · {o.payment_provider} · {o.pickup==='contactar'?t('contactar','contactar'):t('recogida en fiesta','recollida a la festa')}<br />
             <small>{o.items.map((i) => `${i.qty}× ${i.name}${i.size ? ` (${i.size})` : ''}`).join(', ')}</small>
             <select value={o.status} onChange={(e) => run({ type: 'admin.order_status', orderId: o.id, status: e.target.value })}>
               {Object.keys(ORDER_LABEL).map((s) => <option key={s} value={s}>{t(...ORDER_LABEL[s])}</option>)}
