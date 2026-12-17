@@ -28,9 +28,10 @@ export function Announcements({state,lang}:{state:AppState,lang:Lang}){
  {list.length===0&&<p className="muted">{t('Sin avisos todavía.','Sense avisos encara.')}</p>}
  {list.slice(0,5).map((a:any)=><p key={a.id}><strong>{a.title}</strong>{a.body&&<><br/>{a.body}</>}<br/><small className="muted">{dt(a.created_at,lang)}</small></p>)}
  {unread>0&&<button className="big secondary" onClick={markRead}>{t('Marcar avisos como leídos','Marca els avisos com a llegits')}</button>}
- <button className="big secondary" onClick={activate}>{t('Activar avisos y número en el icono','Activa avisos i número a la icona')}</button>
- <small className="muted">{t('Para que salga el número en el icono: instala la app en la pantalla de inicio (iPhone: Compartir → Añadir a pantalla de inicio; Android: menú ⋮ → Instalar app) y activa los avisos. En iPhone hace falta iOS 16.4 o superior.','Perquè surti el número a la icona: instal·la l’app a la pantalla d’inici (iPhone: Compartir → Afegeix a la pantalla d’inici; Android: menú ⋮ → Instal·la l’app) i activa els avisos. A iPhone cal iOS 16.4 o superior.')}</small>
- {msg&&<p role="status">{msg}</p>}</div>;
+ <div style={{textAlign:'right',marginTop:8}}>
+ <button onClick={activate} style={{background:'none',border:0,padding:'4px 2px',color:'var(--muted)',fontSize:12,textDecoration:'underline',cursor:'pointer'}}>{t('Activar avisos','Activa avisos')}</button>
+ </div>
+ {msg&&<p role="status" style={{fontSize:13}}>{msg}</p>}</div>;
 }
 
 export function ProgramAndShifts({state,run,lang}:{state:AppState,run:any,lang:Lang}){
