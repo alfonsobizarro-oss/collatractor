@@ -6,7 +6,7 @@ import galleryData from '@/lib/gallery-data.json';
 import type { AppState, Party, Product } from '@/lib/types';
 import { Announcements, ProgramAndShifts, Competition, Branding, PhotoSubmit, AdminRecords, History } from './festes';
 import { logoOficial, mascotaOficial } from './branding-data';
-import { shopImages } from './shop-images';
+import { shopImageFor } from './shop-images';
 
 export type Lang = 'es' | 'ca';
 type Tab = 'inici' | 'carnet' | 'festes' | 'competicio' | 'botiga' | 'galeria' | 'imatge' | 'contacte' | 'porta' | 'admin';
@@ -277,7 +277,7 @@ function Shop({ state, run, lang }: { state: AppState; run: any; lang: Lang }) {
       <div className="grid">
         {state.products.map((p) => (
           <article key={p.id} className="card" style={{ margin: 0 }}>
-            {(p.image_url || shopImages[p.name]) && <img src={p.image_url || shopImages[p.name]} alt={p.name} loading="lazy" style={{ width: '100%', aspectRatio: '4/5', objectFit: 'cover', borderRadius: 12 }} />}
+            {(shopImageFor(p.name) || p.image_url) && <img src={shopImageFor(p.name) || p.image_url} alt={p.name} loading="lazy" style={{ width: '100%', aspectRatio: '4/5', objectFit: 'cover', borderRadius: 12 }} />}
             <h3 style={{ margin: '8px 0' }}>{p.name}</h3>
             {p.is_example && <span className="badge example">{t('Pendiente de confirmar artículo/precio real', 'Pendent de confirmar article/preu real')}</span>}
             <p className="muted">{p.description}</p>
