@@ -3,7 +3,7 @@
  * NUNCA se cachean respuestas de la API ni datos de usuarios.
  * Navegación network-first con página offline inline ES/CA sin datos. */
 'use strict';
-var CACHE = 'colla-shell-v3';
+var CACHE = 'colla-shell-v4';
 var SHELL = ['/manifest.webmanifest', '/icon.svg'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
@@ -26,4 +26,36 @@ self.addEventListener('fetch', function (e) {
         { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
     }));
   }
+});
+
+// Push: aviso + número (badge) en el icono de la app instalada.
+self.addEventListener('push', function (e) {
+  var data = {}; try { data = e.data ? e.data.json() : {}; } catch (err) { data = { body: e.data && e.data.text() }; }
+  var title = data.title || 'La Colla del Tractor';
+  e.waitUntil((async function () {
+    var count = typeof data.badge === 'number' ? data.badge : null;
+    if (count === null) {
+      try {
+        var cache = await caches.open('colla-badge');
+        var hit = await cache.match('/badge-count');
+        count = (hit ? parseInt(await hit.text(), 10) || 0 : 0) + 1;
+        await cache.put('/badge-count', new Response(String(count)));
+      } catch (err) { count = 1; }
+    }
+    try { if (navigator.setAppBadge) await navigator.setAppBadge(count); } catch (err) {}
+    await self.registration.showNotification(title, {
+      body: data.body || '', icon: '/icon.svg', badge: '/icon.svg', data: { url: data.url || '/' }
+    });
+  })());
+});
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  e.waitUntil((async function () {
+    try { var cache = await caches.open('colla-badge'); await cache.delete('/badge-count'); } catch (err) {}
+    try { if (navigator.clearAppBadge) await navigator.clearAppBadge(); } catch (err) {}
+    var url = (e.notification.data && e.notification.data.url) || '/';
+    var wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (var i = 0; i < wins.length; i++) { if ('focus' in wins[i]) { wins[i].navigate(url); return wins[i].focus(); } }
+    return clients.openWindow(url);
+  })());
 });

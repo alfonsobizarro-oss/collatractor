@@ -8,12 +8,29 @@ const mapLink=(place:string,url?:string)=>url||`https://www.openstreetmap.org/se
 
 export function Announcements({state,lang}:{state:AppState,lang:Lang}){
  const t=(es:string,ca:string)=>lang==='ca'?ca:es; const list=state.announcements||[];
- useEffect(()=>{ const a=list[0]; if(!a||typeof window==='undefined')return;
-   const seen=localStorage.getItem('colla-aviso'); if(seen===a.id)return;
-   if('Notification' in window && Notification.permission==='granted'){ new Notification(a.title,{body:a.body||'',icon:'/icon.svg'}); localStorage.setItem('colla-aviso',a.id);} },[list]);
- if(!list.length) return null;
- return <div className="card"><h3>📣 {t('Avisos','Avisos')}</h3>{list.slice(0,5).map((a:any)=><p key={a.id}><strong>{a.title}</strong>{a.body&&<><br/>{a.body}</>}<br/><small className="muted">{dt(a.created_at,lang)}</small></p>)}
- <button className="big secondary" onClick={async()=>{if('Notification' in window) await Notification.requestPermission();}}>{t('Activar avisos en este móvil','Activa els avisos en aquest mòbil')}</button></div>;
+ const [unread,setUnread]=useState(0); const [msg,setMsg]=useState('');
+ const setBadge=async(n:number)=>{ try{ const nav=navigator as any;
+   if(n>0 && nav.setAppBadge) await nav.setAppBadge(n);
+   else if(nav.clearAppBadge) await nav.clearAppBadge(); }catch{} };
+ useEffect(()=>{ let seen:string[]=[]; try{ seen=JSON.parse(localStorage.getItem('colla-avisos-vistos')||'[]'); }catch{}
+   const n=list.filter((a:any)=>!seen.includes(a.id)).length; setUnread(n); setBadge(n);
+   const a=list[0]; if(a && !seen.includes(a.id) && 'Notification' in window && Notification.permission==='granted'
+     && localStorage.getItem('colla-aviso')!==a.id){ new Notification(a.title,{body:a.body||'',icon:'/icon.svg',badge:'/icon.svg'} as any);
+     localStorage.setItem('colla-aviso',a.id); }
+ },[list]);
+ const markRead=async()=>{ try{ localStorage.setItem('colla-avisos-vistos',JSON.stringify(list.map((a:any)=>a.id))); }catch{}
+   setUnread(0); await setBadge(0); setMsg(t('Avisos marcados como leídos: número del icono quitado.','Avisos marcats com a llegits: número de la icona tret.')); };
+ const activate=async()=>{ if(!('Notification' in window)){ setMsg(t('Este navegador no admite avisos. Instala la app en la pantalla de inicio.','Aquest navegador no admet avisos. Instal·la l’app a la pantalla d’inici.')); return; }
+   const p=await Notification.requestPermission();
+   if(p==='granted'){ await setBadge(unread||1); setMsg(t('Avisos activados. Mira el icono de la app: debe salir el número de avisos sin leer. Al marcarlos leídos se quita.','Avisos activats. Mira la icona de l’app: hi ha de sortir el número d’avisos sense llegir. En marcar-los llegits es treu.')); }
+   else setMsg(t('Permiso no concedido: actívalo en los ajustes del móvil para esta app.','Permís no concedit: activa’l als ajustos del mòbil per a aquesta app.')); };
+ return <div className="card"><h3>📣 {t('Avisos','Avisos')}{unread>0&&<> <span className="badge">{unread} {t('sin leer','sense llegir')}</span></>}</h3>
+ {list.length===0&&<p className="muted">{t('Sin avisos todavía.','Sense avisos encara.')}</p>}
+ {list.slice(0,5).map((a:any)=><p key={a.id}><strong>{a.title}</strong>{a.body&&<><br/>{a.body}</>}<br/><small className="muted">{dt(a.created_at,lang)}</small></p>)}
+ {unread>0&&<button className="big secondary" onClick={markRead}>{t('Marcar avisos como leídos','Marca els avisos com a llegits')}</button>}
+ <button className="big secondary" onClick={activate}>{t('Activar avisos y número en el icono','Activa avisos i número a la icona')}</button>
+ <small className="muted">{t('Para que salga el número en el icono: instala la app en la pantalla de inicio (iPhone: Compartir → Añadir a pantalla de inicio; Android: menú ⋮ → Instalar app) y activa los avisos. En iPhone hace falta iOS 16.4 o superior.','Perquè surti el número a la icona: instal·la l’app a la pantalla d’inici (iPhone: Compartir → Afegeix a la pantalla d’inici; Android: menú ⋮ → Instal·la l’app) i activa els avisos. A iPhone cal iOS 16.4 o superior.')}</small>
+ {msg&&<p role="status">{msg}</p>}</div>;
 }
 
 export function ProgramAndShifts({state,run,lang}:{state:AppState,run:any,lang:Lang}){
