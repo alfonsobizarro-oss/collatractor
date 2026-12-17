@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from 'react';
 import type { AppState } from '@/lib/types';
-import { logo1,logo2,logo3,mascota } from './branding-data';
+import { logoOficial, mascotaOficial } from './branding-data';
 export type Lang='es'|'ca';
 const dt=(v:string,lang:Lang)=>v?new Date(v).toLocaleString(lang==='ca'?'ca-ES':'es-ES',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
 const mapLink=(place:string,url?:string)=>url||`https://www.openstreetmap.org/search?query=${encodeURIComponent(place+' Lliçà de Vall')}`;
@@ -10,7 +10,7 @@ export function Announcements({state,lang}:{state:AppState,lang:Lang}){
  const t=(es:string,ca:string)=>lang==='ca'?ca:es; const list=state.announcements||[];
  useEffect(()=>{ const a=list[0]; if(!a||typeof window==='undefined')return;
    const seen=localStorage.getItem('colla-aviso'); if(seen===a.id)return;
-   if('Notification' in window && Notification.permission==='granted'){ new Notification(a.title,{body:a.body||'',icon:'/icon-192.png'}); localStorage.setItem('colla-aviso',a.id);} },[list]);
+   if('Notification' in window && Notification.permission==='granted'){ new Notification(a.title,{body:a.body||'',icon:'/icon.svg'}); localStorage.setItem('colla-aviso',a.id);} },[list]);
  if(!list.length) return null;
  return <div className="card"><h3>📣 {t('Avisos','Avisos')}</h3>{list.slice(0,5).map((a:any)=><p key={a.id}><strong>{a.title}</strong>{a.body&&<><br/>{a.body}</>}<br/><small className="muted">{dt(a.created_at,lang)}</small></p>)}
  <button className="big secondary" onClick={async()=>{if('Notification' in window) await Notification.requestPermission();}}>{t('Activar avisos en este móvil','Activa els avisos en aquest mòbil')}</button></div>;
@@ -67,15 +67,12 @@ export function History({state,lang}:{state:AppState,lang:Lang}){
 
 export function Branding({lang}:{lang:Lang}){
  const t=(es:string,ca:string)=>lang==='ca'?ca:es;
- const items=[[logo1,t('Propuesta 1 · engranaje negro','Proposta 1 · engranatge negre')],
- [logo2,t('Propuesta 2 · engranaje blanco','Proposta 2 · engranatge blanc')],
- [logo3,t('Propuesta 3 · minimalista','Proposta 3 · minimalista')],
- [mascota,t('Mascota esqueleto redibujada','Mascota esquelet redibuixada')]];
- return <section><h2>🎨 {t('Nueva imagen corporativa','Nova imatge corporativa')}</h2>
- <p className="muted">{t('Tres propuestas de logo en naranja y negro, con engranaje y tractor. El logo oficial no se cambia hasta que Alfonso elija.','Tres propostes de logo en taronja i negre, amb engranatge i tractor. El logo oficial no es canvia fins que l’Alfonso triï.')}</p>
- <div className="grid">{items.map(([src,label])=><figure key={src} className="card" style={{margin:0}}><img src={src} alt={label} style={{width:'100%',borderRadius:12}}/><figcaption><strong>{label}</strong></figcaption></figure>)}</div>
+ const items=[[logoOficial,t('Logo oficial','Logo oficial')],[mascotaOficial,t('Mascota oficial','Mascota oficial')]];
+ return <section><h2>🎨 {t('Imagen corporativa oficial','Imatge corporativa oficial')}</h2>
+ <p className="muted">{t('Logo y mascota elegidos por la colla: engranaje, tractor y esqueleto en naranja y negro, desde 2009.','Logo i mascota triats per la colla: engranatge, tractor i esquelet en taronja i negre, des del 2009.')}</p>
+ <div className="grid">{items.map(([src,label])=><figure key={label} className="card" style={{margin:0,textAlign:'center'}}><img src={src} alt={label} style={{width:'100%',maxHeight:340,objectFit:'contain',borderRadius:12}}/><figcaption><strong>{label}</strong></figcaption></figure>)}</div>
  <div className="card"><h3>{t('Colores y uso','Colors i ús')}</h3><p><span className="badge" style={{background:'#ff6a00',color:'#fff'}}>{t('Naranja colla','Taronja colla')}</span>{' '}<span className="badge" style={{background:'#111',color:'#fff'}}>{t('Negro','Negre')}</span>{' '}<span className="badge">{t('Blanco','Blanc')}</span></p>
- <p className="muted">{t('Mismo logo para app, camiseta, vaso, carteles y carnet. Tipografía fuerte y legible de lejos.','Mateix logo per a app, samarreta, got, cartells i carnet. Tipografia forta i llegible de lluny.')}</p></div></section>;
+ <p className="muted">{t('Mismo logo para app, carnet, camiseta, vaso y carteles. La mascota acompaña en inicio y contacto.','Mateix logo per a app, carnet, samarreta, got i cartells. La mascota acompanya a inici i contacte.')}</p></div></section>;
 }
 
 export function PhotoSubmit({state,run,lang,staff}:{state:AppState,run:any,lang:Lang,staff:boolean}){

@@ -5,6 +5,7 @@ import { can, formatEuros, TIERS, TIER_INFO, tierHasAlcohol, tierHasPack, type T
 import galleryData from '@/lib/gallery-data.json';
 import type { AppState, Party, Product } from '@/lib/types';
 import { Announcements, ProgramAndShifts, Competition, Branding, PhotoSubmit, AdminRecords, History } from './festes';
+import { logoOficial, mascotaOficial } from './branding-data';
 
 export type Lang = 'es' | 'ca';
 type Tab = 'inici' | 'carnet' | 'festes' | 'competicio' | 'botiga' | 'galeria' | 'imatge' | 'contacte' | 'porta' | 'admin';
@@ -81,7 +82,7 @@ export default function Workspace({ state, api, lang, onSignOut }: {
         <section>
           <Announcements state={current} lang={lang} />
           <div className="hero">
-            <img className="tractor" src="/tractor.png" alt={appName} />
+            <img className="tractor" src={logoOficial} alt={appName} />
             <h2>{t('La mejor colla de Lliçà de Vall', 'La millor colla de Lliçà de Vall')}</h2>
             <p className="muted">{t('Desde el 2009', 'Des del 2009')} · Lliçà de Vall</p>
           </div>
@@ -95,7 +96,7 @@ export default function Workspace({ state, api, lang, onSignOut }: {
             {onSignOut && <button className="big secondary" onClick={onSignOut}>{t('Cerrar sesión', 'Tanca la sessió')}</button>}
           </div>
           <div className="card" style={{ textAlign: 'center' }}>
-            <img src="/mascota.png" alt={t('Mascota esqueleto de la colla', 'Mascota esquelet de la colla')} style={{ maxHeight: 220 }} />
+            <img src={mascotaOficial} alt={t('Mascota esqueleto de la colla', 'Mascota esquelet de la colla')} style={{ maxHeight: 220 }} />
             <p>{t('Si quieres vivir las fiestas de Vall de otra manera, disfrutando de un ambiente muy familiar en un entorno único y participando en todas las pruebas y escenas… ¡Apúntate a la colla naranja, la mejor colla de Lliçà de Vall!',
               'Si voleu viure les festes de Vall d’una altra manera, gaudint d’un entorn molt familiar amb un entorn únic i participant en totes les proves, escenes, etc.… Apunteu-vos a la colla taronja, la millor colla de Lliçà de Vall!')}</p>
           </div>
@@ -143,7 +144,7 @@ function Carnet({ state, run, lang, appName }: { state: AppState; run: any; lang
   return (
     <section>
       <div className="carnet">
-        <img className="logo" src="/logo.png" alt="" />
+        <img className="logo" src={logoOficial} alt="" />
         <h2 style={{ margin: '6px 0' }}>{appName}</h2>
         <p className="muted" style={{ margin: 0 }}>Lliçà de Vall · {t('desde el 2009', 'des del 2009')}</p>
         <div className="qr">{qrImg ? <img src={qrImg} alt="QR" /> : <p style={{ color: '#333' }}>…</p>}</div>
@@ -271,7 +272,7 @@ function Shop({ state, run, lang }: { state: AppState; run: any; lang: Lang }) {
     });
   };
   return (
-    <section><h2>{t('Merchan · Tienda online', 'Merchan · Botiga online')}</h2>
+    <section><div style={{textAlign:'center'}}><img src={logoOficial} alt="" style={{maxWidth:150,width:'45%'}} /></div><h2>{t('Merchan · Tienda online', 'Merchan · Botiga online')}</h2>
       <div className="grid">
         {state.products.map((p) => (
           <article key={p.id} className="card" style={{ margin: 0 }}>
@@ -334,7 +335,7 @@ function Contact({ state, run, lang }: { state: AppState; run: any; lang: Lang }
         <p><strong>La Colla del Tractor</strong> · Lliçà de Vall · {t('desde el 2009', 'des del 2009')}</p>
         <p>{t('¿Queréis saber de nosotros? Si queréis vivir las fiestas de Vall de otra manera, disfrutando de un ambiente muy familiar en un entorno único y participando en todas las pruebas y escenas… ¡Apuntaos a la colla naranja, la mejor colla de Lliçà de Vall!',
           'Voleu saber de nosaltres? Si voleu viure les festes de Vall d’una altra manera, gaudint d’un entorn molt familiar amb un entorn únic i participant en totes les proves, escenes, etc.… Apunteu-vos a la colla taronja, la millor colla de Lliçà de Vall!')}</p>
-        <img src="/mascota.png" alt="" style={{ maxHeight: 180 }} />
+        <img src={mascotaOficial} alt="" style={{ maxHeight: 180 }} />
         {contact.address && <p>{contact.address}</p>}
         {contact.email && <p><a href={`mailto:${contact.email}`}>{contact.email}</a></p>}
         {contact.phone && <p><a href={`tel:${contact.phone}`}>{contact.phone}</a></p>}

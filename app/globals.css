@@ -30,7 +30,7 @@ header.top .sub { color: var(--muted); font-size: 13px; }
   padding: 18px; margin: 14px 0;
 }
 .hero { text-align: center; padding: 10px 0 0; }
-.hero img.tractor { max-width: 260px; width: 70%; filter: invert(0.92) sepia(0.4) saturate(2) hue-rotate(-15deg); }
+.hero img.tractor { max-width: 260px; width: 70%; }
 .hero h2 { font-size: 28px; margin: 8px 0 4px; }
 .muted { color: var(--muted); }
 .big {
@@ -91,3 +91,13 @@ td, th { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: 
 .gallery img { width: 100%; border-radius: 12px; display: block; }
 video.scanner { width: 100%; border-radius: var(--radius); background: #000; }
 small { color: var(--muted); }
+
+/* Animación de entrada: logo + mascota, ~1,5 s, no bloquea (clic la salta) */
+.splash { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: radial-gradient(circle at 50% 38%, #3a1c05 0%, #14100c 62%); animation: splash-out .35s ease 1.15s forwards; }
+.splash-logo { width: min(62vw, 300px); animation: splash-logo .8s cubic-bezier(.2,1.4,.4,1) both; filter: drop-shadow(0 10px 28px rgba(255,106,0,.45)); }
+.splash-mascota { height: min(26vh, 190px); margin-top: -18px; animation: splash-mascota .7s ease .25s both; }
+.splash-name { color: #ff8a2a; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; animation: splash-mascota .6s ease .35s both; }
+@keyframes splash-logo { from { opacity: 0; transform: scale(.55) rotate(-10deg); } to { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes splash-mascota { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes splash-out { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .splash { display: none; } }

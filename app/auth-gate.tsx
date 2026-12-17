@@ -6,6 +6,7 @@ import { supabase, collaApi } from '@/lib/supabase-client';
 import { demoApi, demoReset, demoSetUser, demoUsers } from '@/lib/demo';
 import type { AppState } from '@/lib/types';
 import Workspace, { type Lang } from './workspace';
+import { logoOficial, mascotaOficial } from './branding-data';
 import { TIERS, TIER_INFO, formatEuros, tierHasAlcohol, type Tier } from '@/lib/domain';
 const REG_TIER_LABEL: Record<Tier, [string, string]> = {
   soci1: ['Soci 1 · básico', 'Soci 1 · bàsic'],
@@ -31,8 +32,12 @@ export default function AuthGate() {
   const [code, setCode] = useState(''); const [setupCode, setSetupCode] = useState('');
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState('');
   const [demoUserId, setDemoUserId] = useState('demo-super');
+  const [splash, setSplash] = useState(true);
 
   useEffect(() => {
+    // Animación de entrada corta: no bloquea el acceso y respeta reduced-motion.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setSplash(false);
+    const splashTimer = setTimeout(() => setSplash(false), 1500);
     try { setLang((localStorage.getItem('colla-language') as Lang) || 'ca'); } catch {}
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
     if (DEMO_MODE) {
@@ -47,7 +52,7 @@ export default function AuthGate() {
       subscription = client.auth.onAuthStateChange((_event, next) => { setSession(next); setReady(true); }).data.subscription;
       client.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true); }).catch(() => setReady(true));
     } catch { setReady(true); }
-    return () => { clearTimeout(fallback); subscription?.unsubscribe(); };
+    return () => { clearTimeout(fallback); clearTimeout(splashTimer); subscription?.unsubscribe(); };
   }, []);
 
   useEffect(() => {
@@ -105,7 +110,7 @@ export default function AuthGate() {
 
   const header = (
     <header className="top">
-      <img className="logo" src="/logo.png" alt="" />
+      <img className="logo" src={logoOficial} alt="" />
       <div><h1>{APP_NAME}</h1><div className="sub">Lliçà de Vall · {t('desde el 2009', 'des del 2009')}</div></div>
       <div className="lang">
         <button className={`btn ${lang === 'ca' ? 'on' : ''}`} onClick={() => changeLang('ca')}>CA</button>
@@ -114,11 +119,19 @@ export default function AuthGate() {
     </header>
   );
 
-  if (!ready) return <>{header}<div className="wrap"><p className="muted">…</p></div></>;
+  const splashOverlay = splash ? (
+    <div className="splash" aria-hidden="true" onClick={() => setSplash(false)}>
+      <img className="splash-logo" src={logoOficial} alt="" />
+      <img className="splash-mascota" src={mascotaOficial} alt="" />
+      <div className="splash-name">{APP_NAME}</div>
+    </div>
+  ) : null;
+
+  if (!ready) return <>{splashOverlay}{header}<div className="wrap"><p className="muted">…</p></div></>;
 
   if (DEMO_MODE) {
     return (
-      <>{header}
+      <>{splashOverlay}{header}
         <div className="demo-banner">
           <strong>{t('Modo demo local', 'Mode demo local')}</strong> — {t('datos de ejemplo en este navegador; aún sin servidor. Prueba los roles:', 'dades d’exemple en aquest navegador; encara sense servidor. Prova els rols:')}{' '}
           <select style={{ width: 'auto', minHeight: 44, display: 'inline-block', margin: 0 }} value={demoUserId}
@@ -134,9 +147,9 @@ export default function AuthGate() {
 
   if (!session) {
     return (
-      <>{header}<div className="wrap">
+      <>{splashOverlay}{header}<div className="wrap">
         <div className="hero">
-          <img className="tractor" src="/tractor.png" alt="" />
+          <img className="tractor" src={logoOficial} alt="" />
           <h2>{t('La mejor colla de Lliçà de Vall', 'La millor colla de Lliçà de Vall')}</h2>
           <p className="muted">{t('¿Quieres formar parte…? ¡Apúntate!', 'Vols formar part…? Apunta’t!')}</p>
         </div>
@@ -184,11 +197,11 @@ export default function AuthGate() {
     );
   }
 
-  if (!state) return <>{header}<div className="wrap">{error ? <div className="error">{error}</div> : <p className="muted">…</p>}</div></>;
+  if (!state) return <>{splashOverlay}{header}<div className="wrap">{error ? <div className="error">{error}</div> : <p className="muted">…</p>}</div></>;
 
   if (state.pendingApproval) {
     return (
-      <>{header}<div className="wrap">
+      <>{splashOverlay}{header}<div className="wrap">
         <div className="card">
           <h2>{t('Alta pendiente de aprobación', 'Alta pendent d’aprovació')}</h2>
           <p>{t('Gracias por apuntarte a La Colla del Tractor. Administración tiene que aprobar tu alta; cuando lo haga, aquí tendrás tu carnet con QR, las fiestas y la tienda.',
@@ -208,5 +221,5 @@ export default function AuthGate() {
     );
   }
 
-  return <>{header}<Workspace state={state} api={collaApi} lang={lang} onSignOut={() => supabase().auth.signOut()} /></>;
+  return <>{splashOverlay}{header}<Workspace state={state} api={collaApi} lang={lang} onSignOut={() => supabase().auth.signOut()} /></>;
 }
