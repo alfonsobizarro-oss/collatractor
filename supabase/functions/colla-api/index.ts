@@ -164,7 +164,7 @@ Deno.serve(async (req: Request) => {
     if (!me) {
       const meta = account.user_metadata || {};
       const { data, error } = await db.from('ct_profiles').insert({
-        id: account.id, email: account.email, name: str(meta.name, 120), phone: str(meta.phone, 30),
+        id: account.id, email: account.email, name: str(meta.name || meta.full_name, 120) // Google da full_name, phone: str(meta.phone, 30),
         birth_date: meta.birth_date || null, shirt_size: ['S','M','L','XL'].includes(meta.shirt_size) ? meta.shirt_size : '',
         adult_confirmed: meta.adult_confirmed === true,
         quota_tier: TIERS.includes(meta.quota_tier) && canChooseTier(meta.quota_tier, meta.birth_date, meta.adult_confirmed === true) ? meta.quota_tier : 'soci1',

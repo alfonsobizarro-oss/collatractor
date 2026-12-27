@@ -42,6 +42,8 @@ header.top .sub { color: var(--muted); font-size: 13px; }
 .big.secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
 .big.green { background: var(--green); }
 .big.danger { background: var(--danger); }
+.big.oauth { display: flex; align-items: center; justify-content: center; gap: 12px; background: #fff; color: #171209; border: 2px solid var(--accent); }
+.big.oauth.apple { background: #000; color: #fff; border-color: var(--border); }
 .btn {
   min-height: 48px; padding: 10px 16px; border-radius: 12px; border: 1px solid var(--border);
   background: var(--surface2); color: var(--text); cursor: pointer; font-weight: 600;
