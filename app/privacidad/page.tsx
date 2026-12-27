@@ -26,7 +26,7 @@ export default function PrivacidadPage() {
       <div style={s.wrap}>
         <header style={s.head}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="Logo de La Colla del Tractor" style={s.logo} />
+          <img src="/logo.svg" alt="Logo de La Colla del Tractor" style={s.logo} />
           <h1 style={s.h1}>Política de privacidad</h1>
           <p style={s.sub}>App de La Colla del Tractor · Lliçà de Vall · desde 2009</p>
         </header>
